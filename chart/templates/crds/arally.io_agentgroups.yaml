@@ -56,7 +56,7 @@ spec:
             properties:
               allocationPaused:
                 description: |-
-                  AllocationPaused blocks new Sandboxinstances. Submitted allocations, running
+                  AllocationPaused blocks new Sandbox allocations. Submitted allocations, running
                   executions, suspension and cleanup continue normally.
                 type: boolean
               executionPolicy:
@@ -708,29 +708,18 @@ spec:
                 - Baseline
                 type: string
               prewarming:
-                description: |-
-                  Prewarming controls only AgentRally-managed pools. Omitted preserves manual
-                  scaling and removes unused pools immediately; external pools are never scaled.
+                description: Prewarming caps managed spares requested by Definitions.
+                  Omit to disable.
                 properties:
-                  idleTTLSeconds:
-                    description: |-
-                      IdleTTLSeconds retains an unused pool before foreground deletion.
-                      Zero removes unused capacity immediately. Group deletion bypasses this delay.
-                    format: int32
-                    minimum: 0
-                    type: integer
                   maxTotalReplicas:
-                    description: |-
-                      MaxTotalReplicas caps desired managed spares across configurations.
-                      The Group distributes this budget evenly in stable pool-name order.
-                      External pools are excluded; ResourceQuota remains the admission boundary.
+                    description: 'Deprecated: retained as an additional upper bound
+                      for existing Group budgets.'
                     format: int32
                     minimum: 0
                     type: integer
                   replicas:
-                    description: |-
-                      Replicas is the default spare count, and the per-pool cap for proactive Definitions.
-                      These run real applications and consume compute, storage and credentials.
+                    description: Replicas caps the total number of managed spares.
+                      Zero disables preparation.
                     format: int32
                     minimum: 0
                     type: integer

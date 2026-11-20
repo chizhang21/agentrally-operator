@@ -11,12 +11,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	nodev1 "k8s.io/api/node/v1"
 	storagev1 "k8s.io/api/storage/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -81,29 +79,16 @@ func TestMappingsPreserveNativeEvidenceAndDoNotInventCapabilities(t *testing.T) 
 
 func TestDiscoveryUsesOnlyCurrentSectionsAndSkipsUnchangedAudits(t *testing.T) {
 	base := testClient(t, linuxNode("worker"), csiRegistration("custom.example"))
-	snapshotReads := 0
-	reader := interceptor.NewClient(base, interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-		if object, ok := list.(*unstructured.UnstructuredList); ok && object.GetKind() == "VolumeSnapshotClassList" {
-			snapshotReads++
-			return apierrors.NewForbidden(schema.GroupResource{Group: "snapshot.storage.k8s.io", Resource: "volumesnapshotclasses"}, "", nil)
-		}
-		return c.List(ctx, list, opts...)
-	}})
 	now := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
 	report := &v1.ClusterCapabilities{ObjectMeta: metav1.ObjectMeta{Generation: 1}}
-	observer := Observer{Reader: reader, Now: func() time.Time { return now }}
+	observer := Observer{Reader: base, Now: func() time.Time { return now }}
 	observer.Refresh(context.Background(), report, 0, false)
-	if snapshotReads != 0 || len(report.Status.Sections) != 3 || len(report.Status.Conditions) != 3 {
-		t.Fatal("discovery queried a snapshot API or published an unexpected section", snapshotReads, report.Status)
+	if len(report.Status.Sections) != 3 || len(report.Status.Conditions) != 3 {
+		t.Fatal("discovery published an unexpected section", report.Status)
 	}
 	for _, section := range []Section{Runtime, Storage, Network} {
 		if !SectionCurrent(report, section.Condition(), now) {
 			t.Fatal("section audit did not renew native evidence", section)
-		}
-	}
-	for _, capability := range report.Status.Capabilities {
-		if capability.Name == "VolumeSnapshots" {
-			t.Fatal("unrelated snapshot capability was published")
 		}
 	}
 	before := report.Status.DeepCopy()

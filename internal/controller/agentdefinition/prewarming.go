@@ -58,11 +58,11 @@ func (r *Reconciler) prepareCapacity(ctx context.Context, reader client.Reader, 
 		reason, message := diagnostics.Classify(err)
 		return blocked(reason, message)
 	}
-	validation := executionconfig.ValidateCapabilities(ctx, reader, object.Namespace, object.Generation, group, &config.PodTemplate.Spec, config.VolumeClaimTemplates)
+	validation := executionconfig.ValidateCapabilities(ctx, reader, object.Namespace, object.Generation, group, &config.PodTemplate.Spec)
 	if validation.Status == metav1.ConditionFalse {
 		return blocked(validation.Reason, validation.Message)
 	}
-	fingerprint, err := executionconfig.Revision(ctx, reader, object.Namespace, *config)
+	fingerprint, err := executionconfig.Revision(*config)
 	if err != nil {
 		return failed(err)
 	}

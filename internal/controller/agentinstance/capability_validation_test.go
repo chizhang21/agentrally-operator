@@ -9,7 +9,6 @@ import (
 	"time"
 
 	v1 "agentrally/operator/api/v1alpha1"
-	"agentrally/operator/internal/capabilities"
 	"agentrally/operator/internal/controller"
 	"agentrally/operator/internal/controller/agentgroup"
 	"agentrally/operator/internal/sandbox"
@@ -91,29 +90,6 @@ func TestCapabilitiesRejectRawBlockWorkspaceWithoutWaitingForBinding(t *testing.
 	}
 }
 
-func TestWorkspaceAcceptsUnclassifiedRegisteredStorage(t *testing.T) {
-	g, ns, definition, instance, source := testutil.Fixture()
-	instance.Spec.Workspace = &v1.WorkspaceMount{VolumeClaimTemplate: ptr.To(workspaceVolumeSpec()), MountPath: "/workspace"}
-	instance.Spec.Workspace.VolumeClaimTemplate.StorageClassName = ptr.To("future-storage")
-	sc := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "future-storage"}, Provisioner: "future.csi.example"}
-	node := &storagev1.CSINode{ObjectMeta: metav1.ObjectMeta{Name: "worker"}, Spec: storagev1.CSINodeSpec{
-		Drivers: []storagev1.CSINodeDriver{{Name: sc.Provisioner, NodeID: "private-node-id"}},
-	}}
-	report := capabilityReport("Supported")
-	c, scheme := clientWithPublishedDefinitions(t, definition, nativeTemplate(definition, source), g, ns, instance, sc, node, report)
-	(capabilities.Observer{Reader: c}).Refresh(t.Context(), report, capabilities.Storage, true)
-	if len(report.Status.StorageClasses) != 1 || report.Status.StorageClasses[0].Type != "Unknown" || report.Status.StorageClasses[0].Status != "Observed" {
-		t.Fatal("fixture did not retain unknown interface with native registration", report.Status.StorageClasses)
-	}
-	if err := c.Status().Update(t.Context(), report); err != nil {
-		t.Fatal(err)
-	}
-	reconciler := &Reconciler{Client: c, Scheme: scheme}
-	reconcileWithUpstreamSimulation(t, reconciler, instance)
-	testutil.Condition(t, getAgentInstance(t, c, instance).Status.Conditions, "CapabilityValidated", metav1.ConditionTrue)
-	getSandbox(t, c, instance)
-}
-
 func TestNetworkEvidenceBlocksOnlyConfirmedUnsupportedNewSandbox(t *testing.T) {
 	for _, scenario := range []string{"unsupported", "unknown", "stale", "wrong-generation", "failed-section", "future", "missing", "supported"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -168,41 +144,23 @@ func TestNetworkEvidenceBlocksOnlyConfirmedUnsupportedNewSandbox(t *testing.T) {
 }
 
 func TestRuntimeValidationDefersSchedulingToKubernetes(t *testing.T) {
-	for _, scenario := range []string{"no-nodes", "selector-conflict", "custom-handler", "unknown-image-contract", "handler-not-reported"} {
+	for _, scenario := range []string{"custom-handler", "selector-conflict"} {
 		t.Run(scenario, func(t *testing.T) {
 			g, ns, definition, w, source := testutil.Fixture()
 			source.Spec.RuntimeClassName = ptr.To("kata")
 			rc := &nodev1.RuntimeClass{
-				ObjectMeta: metav1.ObjectMeta{Name: "kata"}, Handler: "kata-qemu",
+				ObjectMeta: metav1.ObjectMeta{Name: "kata"}, Handler: "custom-handler",
 				Scheduling: &nodev1.Scheduling{NodeSelector: map[string]string{"pool": "agents"}},
 			}
-			report := capabilityReport("Supported")
-			report.Status.Runtimes[0].EligibleNodes = 0
 			if scenario == "selector-conflict" {
 				source.Spec.NodeSelector = map[string]string{"pool": "other"}
 			}
-			if scenario == "custom-handler" {
-				rc.Handler = "custom"
-				report.Status.Runtimes[0].Handler = "custom"
-				report.Status.Runtimes[0].Family = "unknown"
-				report.Status.Runtimes[0].Category = "Unknown"
-				report.Status.Runtimes[0].ImageContract = "Unknown"
-			}
-			if scenario == "unknown-image-contract" {
-				report.Status.Runtimes[0].ImageContract = "Unknown"
-			}
-			if scenario == "handler-not-reported" {
-				report.Status.Runtimes[0].HandlerEvidence = &v1.RuntimeHandlerEvidence{MissingFromReportedInventoryNodes: 1}
-			}
-			c, scheme := clientWithPublishedDefinitions(t, definition, nativeTemplate(definition, source), g, ns, w, rc, report)
+			c, scheme := clientWithPublishedDefinitions(t, definition, nativeTemplate(definition, source), g, ns, w, rc)
 			r := &Reconciler{Client: c, Scheme: scheme}
 			reconcileWithUpstreamSimulation(t, r, w)
 			want := metav1.ConditionTrue
 			if scenario == "selector-conflict" {
 				want = metav1.ConditionFalse
-			}
-			if scenario == "custom-handler" || scenario == "unknown-image-contract" || scenario == "handler-not-reported" {
-				want = metav1.ConditionUnknown
 			}
 			testutil.Condition(t, getAgentInstance(t, c, w).Status.Conditions, "CapabilityValidated", want)
 			err := c.Get(ctx, client.ObjectKeyFromObject(w), sandbox.Object())
@@ -315,11 +273,8 @@ func TestNativeVolumeModesAndBoundPVCWithRemovedClass(t *testing.T) {
 				want = metav1.ConditionFalse
 			case "missing-pvc":
 				want = metav1.ConditionFalse
-			case "unbound-static-class":
-				want = metav1.ConditionUnknown
 			case "bound-removed-class":
 				pvc.Status.Phase = corev1.ClaimBound
-				want = metav1.ConditionUnknown
 			}
 			if scenario != "missing-pvc" {
 				objects = append(objects, pvc)

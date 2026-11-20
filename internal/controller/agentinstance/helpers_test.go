@@ -106,7 +106,6 @@ func reconcileWithUpstreamSimulation(t *testing.T, r *Reconciler, w *v1.AgentIns
 		t.Fatal(err)
 	}
 	if w.Spec.Provisioning == nil {
-		simulateUpstreamGarbageCollection(t, r, w)
 		state := &v1.AgentInstance{}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(w), state); err == nil && state.DeletionTimestamp == nil && state.Status.Provisioning != nil && state.Status.Provisioning.ClaimName != "" && state.Status.Provisioning.TimedOutAt == nil {
 			claim := desiredPoolClaim(state)
@@ -161,33 +160,6 @@ func simulateUpstreamAllocation(t *testing.T, r *Reconciler, w *v1.AgentInstance
 		t.Fatal(err)
 	}
 	nativeReady(t, r.Client, object)
-}
-
-// The fake API server has no garbage collector. Simulate only children of the
-// exact default-testutil.Fixture Claim, outside AgentRally's reconciliation contract.
-func simulateUpstreamGarbageCollection(t *testing.T, r *Reconciler, w *v1.AgentInstance) {
-	t.Helper()
-	claim := desiredPoolClaim(w)
-	if err := r.directClient().Get(ctx, client.ObjectKeyFromObject(claim), claim); !apierrors.IsNotFound(err) {
-		return
-	}
-	list := &unstructured.UnstructuredList{}
-	list.SetGroupVersionKind(sandbox.GroupVersion.WithKind("SandboxList"))
-	if err := r.List(ctx, list, client.InNamespace(w.Namespace)); err != nil {
-		t.Fatal(err)
-	}
-	for i := range list.Items {
-		object := &list.Items[i]
-		ref := metav1.GetControllerOf(object)
-		if ref == nil || ref.Kind != "SandboxClaim" || ref.Name != claim.GetName() || ref.UID != types.UID("claim-"+string(w.UID)) {
-			continue
-		}
-		if object.GetDeletionTimestamp() == nil {
-			if err := r.Delete(ctx, object); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 }
 
 func getAgentInstance(t *testing.T, c client.Client, w *v1.AgentInstance) *v1.AgentInstance {
@@ -261,7 +233,7 @@ func setupPooledAgentInstance(t *testing.T) (*v1.AgentInstance, client.WithWatch
 		t.Fatal(err)
 	}
 	config.AgentContainer = definition.Spec.AgentContainer
-	revision, err := configRevision(ctx, c, w.Namespace, *config)
+	revision, err := executionconfig.Revision(*config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,14 +306,18 @@ func saveDefinition(t *testing.T, c client.Client, desired *v1.AgentDefinition) 
 	*desired = *current
 }
 
-// Preserve existing controller regression coverage across the shared resolver seam.
-var (
-	configRevision              = executionconfig.Revision
-	configurationReferences     = executionconfig.References
-	validateConfigurationMarker = executionconfig.ValidateMarker
-	snapshotReferences          = executionconfig.SnapshotReferences
-)
+var validateConfigurationMarker = executionconfig.ValidateMarker
 
-var validateNativeReferences = executionconfig.ValidateNativeReferences
+func validateNativeReferences(ctx context.Context, reader client.Reader, namespace string, template *corev1.PodTemplateSpec) error {
+	_, err := executionconfig.ObserveReferences(ctx, reader, namespace, template, nil)
+	return err
+}
 
-const snapshotAPIGroup = "snapshot.storage.k8s.io"
+func configRevision(ctx context.Context, reader client.Reader, namespace string, config allocation.Configuration) (string, error) {
+	refs, err := executionconfig.ObserveReferences(ctx, reader, namespace, config.PodTemplate, nil)
+	if err != nil {
+		return "", err
+	}
+	config.References = refs
+	return executionconfig.Revision(config)
+}

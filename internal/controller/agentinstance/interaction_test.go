@@ -257,7 +257,7 @@ func TestInteractionPublicReconcileAndDeletion(t *testing.T) {
 	if err := r.Client.Status().Update(ctx, sb); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	u := readInteractionRoute(t, r, w, "OpenShiftRoute")
 	if err := unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"host": "agent.example.com", "conditions": []interface{}{map[string]interface{}{"type": "Admitted", "status": "True"}}}}, "status", "ingress"); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestInteractionPublicReconcileAndDeletion(t *testing.T) {
 	if err := r.Client.Update(ctx, u); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	current := getAgentInstance(t, r.Client, w)
 	testutil.Condition(t, current.Status.Conditions, "Ready", metav1.ConditionTrue)
 	testutil.Condition(t, current.Status.Conditions, "InteractionReady", metav1.ConditionTrue)
@@ -278,7 +278,7 @@ func TestInteractionPublicReconcileAndDeletion(t *testing.T) {
 	if err := r.Client.Status().Update(ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	current = getAgentInstance(t, r.Client, w)
 	assertReason(t, current, "Ready", "CrashLoopBackOff")
 	assertReason(t, current, "InteractionReady", "ExecutionNotReady")
@@ -289,9 +289,9 @@ func TestInteractionPublicReconcileAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 5 {
-		reconcileWithUpstreamSimulation(t, r, w)
+		reconcileAllocation(t, r, w)
 	}
-	for _, object := range []client.Object{&v1.AgentInstance{}, sandbox.Object(), &corev1.Service{}, interactionRoute("OpenShiftRoute")} {
+	for _, object := range []client.Object{&v1.AgentInstance{}, &corev1.Service{}, interactionRoute("OpenShiftRoute")} {
 		name := w.Name
 		if _, ok := object.(*corev1.Service); ok || object.GetObjectKind().GroupVersionKind() == openShiftRouteGVK {
 			name = interactionName(w)

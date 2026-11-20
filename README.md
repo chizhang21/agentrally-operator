@@ -88,7 +88,7 @@ For existing AgentInstances, follow the [upgrade steps](docs/usage.md#lifecycle)
 | --- | --- |
 | Workspace storage | `AgentInstance.spec.workspace`: `volumeClaimTemplate` or `existingClaimRef`. |
 | HTTP access | `AgentInstance.spec.interaction` with a Gateway. Authentication belongs to the agent or ingress. |
-| Prewarming | AgentDefinition and AgentGroup [pool settings](docs/agent-templates.md#allocation-and-policy). |
+| Prewarming | AgentDefinition and AgentGroup [pool settings](docs/usage.md#pool-allocation). |
 | Custom Pod layout | Optional `SandboxTemplate`: [sandbox-template.yaml](examples/sandbox-template.yaml). |
 
 Adapt storage and Gateway settings in the [full AgentInstance example](examples/04-instance-full.yaml).
@@ -130,22 +130,7 @@ AgentDefinition edits leave existing AgentInstances on their accepted revision.
 Restarts keep that revision; select a new `spec.revision` to upgrade an instance.
 See [Lifecycle](docs/usage.md#lifecycle) for suspend, resume and deletion commands.
 
-### Observed timings
-
-Quick-start Demo defaults on single-node Kind/runc (8 CPUs, 31 GiB RAM), with cached images.
-Five samples per operation; private PVCs use local-path storage with a 32 MiB request.
-
-| Operation | Median (s) | Observed range (s) |
-| --- | --- | --- |
-| Cold start, no PVC | 9.0 | 8.9–9.1 |
-| Prewarmed allocation, no PVC | 1.1 | 0.7–1.1 |
-| Cold start, private PVC | 13.5 | 13.1–14.6 |
-| Suspend, private PVC | 2.6 | 2.2–2.9 |
-| Resume, private PVC | 9.0 | 8.7–9.0 |
-
-Startup and resume run from command invocation to observed `Ready=True`.
-Suspension ends at `Suspended=True` with the old Pod removed.
-Prewarmed allocation starts with a ready spare Pod; these measurements exclude model inference.
+See [measured start, suspend and resume times](docs/usage.md#observed-timings).
 
 ## If an AgentInstance does not become ready
 
@@ -162,8 +147,8 @@ Check Conditions and Events against the [diagnostics guide](docs/usage.md#readin
 | Installation and Helm values | [Installation](docs/installation.md) · [Values examples](examples/values) |
 | Agent configuration and operations | [Usage](docs/usage.md) |
 | Resource examples | [Examples](examples) |
-| Templates and prewarming | [Agent templates](docs/agent-templates.md) |
-| Runtime, storage and network discovery | [Cluster capabilities](docs/cluster-capabilities.md) |
+| Agent templates | [Agent templates](docs/agent-templates.md) |
+| Cluster discovery and runtime/storage checks | [Cluster capabilities](docs/cluster-capabilities.md) |
 | Architecture | [Architecture](docs/architecture.md) |
 | Development | [Development](docs/development.md) |
 | Orchestrator integration | [Values](examples/values/orchestrator.yaml) · [Connector protocol](docs/outbound-connector.md) |

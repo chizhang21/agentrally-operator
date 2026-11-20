@@ -148,7 +148,7 @@ func (r *Reconciler) reconcileExecution(ctx context.Context, workload *v1.AgentI
 	if mode != sandbox.Running && mode != sandbox.Suspended {
 		return r.pending(ctx, workload, "InvalidConfiguration", "operatingMode must be Running or Suspended")
 	}
-	config, err := r.prepareExecutionConfiguration(ctx, workload, group, mode)
+	config, err := r.prepareExecutionConfiguration(ctx, workload, mode)
 	if err != nil {
 		return r.pendingOrFailed(ctx, workload, err)
 	}
@@ -161,7 +161,7 @@ func (r *Reconciler) reconcileExecution(ctx context.Context, workload *v1.AgentI
 	}
 	reader := r.referenceReader()
 	validationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	validation := executionconfig.ValidateCapabilities(validationCtx, reader, workload.Namespace, workload.Generation, group, &config.PodTemplate.Spec, config.VolumeClaimTemplates)
+	validation := executionconfig.ValidateCapabilities(validationCtx, reader, workload.Namespace, workload.Generation, group, &config.PodTemplate.Spec)
 	cancel()
 	blocked, err := r.capabilityBlocksExecution(ctx, workload, validation, config, mode)
 	if err != nil {

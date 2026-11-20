@@ -99,22 +99,15 @@ func (r *observationReads) verify(ctx context.Context) error {
 	return nil
 }
 
-type observedExecution struct {
-	Observation InstanceObservation
-	Instance    *v1.AgentInstance
-	Pod         *corev1.Pod
-	Sandbox     *unstructured.Unstructured
-}
-
 func (e Executor) instanceObservation(ctx context.Context, req Request) (json.RawMessage, int, error) {
 	observed, err := e.observeExecution(ctx, req)
 	if err != nil {
 		return nil, 0, err
 	}
-	return mustJSON(observed.Observation), http.StatusOK, nil
+	return mustJSON(observed), http.StatusOK, nil
 }
 
-func (e Executor) observeExecution(ctx context.Context, req Request) (*observedExecution, error) {
+func (e Executor) observeExecution(ctx context.Context, req Request) (*InstanceObservation, error) {
 	if req.Method != http.MethodGet || req.Name == "" || len(req.Body) != 0 || req.Limit != 0 || req.Continue != "" {
 		return nil, protocolError(http.StatusBadRequest, "BadRequest", "instance observations require a named GET without body or pagination")
 	}
@@ -166,7 +159,7 @@ func (e Executor) observeExecution(ctx context.Context, req Request) (*observedE
 		return nil, protocolError(http.StatusConflict, "ScopeChanged", "Instance scope could not be verified after observation")
 	}
 	observation.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	return &observedExecution{Observation: observation, Instance: &instance, Pod: pod, Sandbox: current}, nil
+	return &observation, nil
 }
 
 func observePod(ctx context.Context, reads *observationReads, object *unstructured.Unstructured, instance *v1.AgentInstance) (*corev1.Pod, *unstructured.Unstructured, error) {

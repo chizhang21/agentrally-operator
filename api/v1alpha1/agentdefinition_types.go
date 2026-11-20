@@ -13,7 +13,7 @@ type AgentDefinitionSpec struct {
 	AgentGroupRef AgentGroupReference `json:"agentGroupRef"`
 	// Prewarming requests capacity before any Instance exists. Enabling it asserts
 	// that this application can safely run without instance identity or data.
-	// Group prewarming supplies the per-pool cap and optional shared budget.
+	// The Group limits the total number of managed spares.
 	// This policy is excluded from immutable application revisions.
 	// +optional
 	Prewarming *DefinitionPrewarmingPolicy `json:"prewarming,omitempty"`

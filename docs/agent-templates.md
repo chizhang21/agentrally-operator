@@ -61,7 +61,7 @@ Set `workspace.volumeClaimTemplate` to a native PVC spec; on the instance or as 
 definition default; see the [workspace example](usage.md#model-and-workspace).
 Choose capacity, access modes and optionally a StorageClass.
 
-By default, Core creates a private PVC for every Sandbox, including unassigned warm instances.
+With a volume claim template, Core creates a private PVC for each Sandbox.
 The PVC belongs to that Sandbox.
 
 Suspend/resume, restart and revision upgrades retain the Sandbox and its private PVCs.
@@ -145,164 +145,13 @@ Its memory usage counts toward container memory.
 Use a custom template for a different volume layout.
 Built-ins cover resident agents.
 
-## Allocation and policy
+## Custom SandboxTemplate
 
-All instances use SandboxWarmPool and SandboxClaim.
-AgentRally creates missing pools from a snapshot of the resolved Pod configuration.
-Instances using the same definition revision and matching resolved settings share
-capacity within a Group; credentials, workspace and security differences select separate
-pools.
+Use [sandbox-template.yaml](../examples/sandbox-template.yaml) for native Pod settings.
+Set `spec.networkPolicyManagement: Unmanaged` so the Group owns network policy.
 
-New managed pools default to zero spares regardless of storage or restart policy.
-Without a Group prewarming policy, existing pools retain their configured replica count.
+Native `volumeClaimTemplates` provision private storage for each Sandbox.
+Leave `spec.volumeName` unset so Kubernetes can bind distinct volumes.
+A direct PVC reference shares that volume across matching Pods, subject to its access modes.
 
-Spares are unassigned instances.
-A zero-spare pool still creates an instance when a instance requests one.
-Extensions handles allocation and refill.
-
-A spare using `workspace.volumeClaimTemplate` starts with its own PVC.
-Allocation transfers the existing Sandbox and its disk to the instance; refill creates a
-new Sandbox with a different PVC.
-
-Storage specifications participate in pool identity; instance-specific PVC names do not.
-Matching agents can share a pool without sharing their workspace files.
-
-Prewarming still starts the real application with the configured credentials.
-Enable spare instances only when the application can start before allocation:
-
-```yaml
-# AgentGroup.spec
-prewarming:
-  replicas: 1
-  maxTotalReplicas: 4
-  idleTTLSeconds: 300
-```
-
-`replicas` is the default spare count for each resolved configuration, not each instance.
-For Definitions with an explicit prewarming policy, it is the per-pool upper limit.
-Optional `maxTotalReplicas` caps desired spares across managed configurations.
-The Group shares this budget across requested configurations, caps each share at its
-request and assigns equal-demand remainders in stable pool-name order.
-It reduces old targets before increasing others.
-Terminating pools retain their share until foreground cleanup removes them.
-New pools start at zero when a total budget is configured.
-External pools are excluded, and ResourceQuota remains the hard resource-admission boundary.
-Without a Definition prewarming policy, AgentRally discovers configurations from actual
-instances, so a first unseen configuration has no ready spares.
-The policy owns only generated pool replica counts; an omitted policy preserves native
-manual scaling, except existing-PVC configurations always enforce zero spares.
-External pools remain unchanged and must declare zero spares when mounting an existing
-workspace.
-
-Each spare consumes compute and a separate disk.
-
-### Prepare capacity before the first instance
-
-With Group prewarming enabled, opt a Definition into proactive preparation:
-
-```yaml
-# AgentDefinition.spec
-prewarming:
-  replicas: 1
-```
-
-This starts the real application before any AgentInstance exists.
-Only enable it after checking that shared Definition credentials and initialization are
-safe without an assigned owner.
-Applications that connect to a user's channels, consume business queues or run personal
-scheduled tasks should keep this disabled unless they have a safe unassigned phase.
-
-Proactive preparation requires a long-running application and a readiness probe on the
-selected Agent container.
-It permits ephemeral workspace and configuration volumes.
-PVC templates, existing PVCs, direct data volumes and Kubernetes service account tokens
-are excluded.
-The [full Definition reference](../examples/03-definition.yaml) includes the optional prewarming fields.
-
-`Ready=True` means the application configuration is published.
-`Prepared=True` means the current, probe-checked spare capacity satisfies the request.
-`status.prewarming` reports the requested count, the Group's desired count and the ready
-count separately.
-Budget limits or preparation failures do not invalidate a published configuration.
-These observations are eventually consistent; they do not reserve a warm slot for a
-particular caller.
-
-The first matching Instance uses the same configuration snapshot and can adopt a spare.
-An Instance workspace override selects a different pool and stays cold with zero spares.
-Setting Definition replicas to zero or removing its policy stops proactive preparation.
-Scaling the policy does not create an application Revision.
-
-Application updates and Secret/ConfigMap rotation select new capacity.
-After the changed inputs are observed, old proactive pools stop refilling and stop
-counting toward Prepared.
-Existing allocated executions retain their accepted configuration and dependencies.
-Changing referenced Secret contents does not itself create an immutable application
-Revision; the resolved capacity fingerprint tracks the reference version.
-
-Group allocation pause stops new proactive preparation and drains its desired spares to
-zero.
-Already submitted upstream work can finish.
-On-demand pools without a Definition preparation policy keep their configured spare behavior.
-External pools are never scaled by this policy.
-
-Removing a proactive policy does not turn its old pools back into automatically refilled
-on-demand capacity.
-Unused resources follow the Group's idle retention policy.
-An enabled, current Definition request also keeps its pool alive without Instance
-references.
-
-Prewarming does not transfer an existing workspace's PVC.
-Independent image pre-pulling is not enabled; a cached image is separate from an already
-running, prepared Sandbox.
-
-After the last live instance/native allocation reference disappears, the persisted idle
-timer retains the pool for `idleTTLSeconds`.
-Zero (the default) deletes it immediately.
-Reuse clears the timer; Group deletion bypasses it.
-Foreground cleanup removes spares and their PVCs before their configuration snapshot.
-See the [full Group reference](../examples/02-group.yaml).
-
-Custom SandboxTemplates can declare native `volumeClaimTemplates`; Core provisions each
-instance's storage.
-Do not set `spec.volumeName` to a fixed PV in a claim template.
-
-External pools must match the complete Pod and storage blueprint.
-AgentRally keeps PVC templates on SandboxTemplate and never sends per-Claim templates, which
-would force cold allocation upstream.
-
-Custom templates may also reference external PVCs directly.
-Those are shared references, not private per-instance disks: their access modes and
-application concurrency rules still apply.
-Attaching a different PVC after allocation is not supported.
-
-Source templates must set `networkPolicyManagement: Unmanaged`; Group handles
-networking.
-
-To use an external pool, first resolve the same configuration through a managed instance
-and read its `status.provisioning.templateName`.
-Point the external pool's `spec.sandboxTemplateRef.name` to that generated snapshot.
-The new instance keeps its `definitionRef` and accepted revision, plus the external
-pool's name in `provisioning.warmPoolRef`.
-Its Pod, service, storage, credentials and Group must match.
-
-Source or credential changes need a new matching snapshot; the external pool is never
-rewritten automatically.
-
-AgentRally verifies snapshot ownership, source, revision marker and full blueprint before
-creating the SandboxClaim.
-Ordinary unmarked user templates cannot prove creation inputs and are rejected as
-`PoolConfigurationUnverified`.
-Do not copy a revision marker into a user source template or stamp an already running
-Pod.
-
-Source templates and external pools stay unchanged.
-Published definition revisions belong to AgentDefinition; resolved allocation snapshots
-and pools belong to Group.
-An external pool reference also protects its generated snapshot from unused-template
-cleanup.
-See [pool settings](usage.md#pool-allocation).
-
-Core's headless Service and the optional HTTP access Service are separate.
-SandboxTemplate is optional; built-in templates do not require a native source.
-If using `templateRef`, refer to [sandbox-template.yaml](../examples/sandbox-template.yaml) for native Pod settings.
-Process identity settings are described in [Usage](usage.md#agent-process-identity).
+See [pool allocation](usage.md#pool-allocation) for prewarming and external pools.

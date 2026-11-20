@@ -111,6 +111,7 @@ func TestConnectorManagement(t *testing.T) {
 		{Resource: "secrets", Verb: "update", Namespace: "agentrally-connector-team"},
 		{Resource: "nodes", Verb: "list"},
 		{Group: "networking.k8s.io", Resource: "networkpolicies", Verb: "update", Namespace: "agentrally-connector-team"},
+		{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "list", Namespace: "agentrally-connector-team"},
 	} {
 		review, err := identityClient.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &access}}, metav1.CreateOptions{})
 		if err != nil {

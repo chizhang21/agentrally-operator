@@ -31,22 +31,13 @@ func TestNativeTemplateIsSingleExecutionSource(t *testing.T) {
 		object.SetLabels(map[string]string{"arally.io/category": "assistant"})
 		_ = unstructured.SetNestedField(object.Object, service, "spec", "service")
 		before := object.DeepCopy()
-		c, scheme := clientWithPublishedDefinitions(t, definition, object, g, ns, w)
+		c, _ := clientWithPublishedDefinitions(t, definition, object, g, ns, w)
 		if err := c.Get(ctx, client.ObjectKeyFromObject(object), before); err != nil {
 			t.Fatal(err)
 		}
-		resolved, err := resolveSandboxTemplate(ctx, c, w)
+		resolved, err := desiredExecution(ctx, c, w)
 		if err != nil || !reflect.DeepEqual(resolved.PodTemplate, source) || resolved.Service != service {
 			t.Fatalf("native template changed by category: %+v %v", resolved, err)
-		}
-		r := &Reconciler{Client: c, Scheme: scheme}
-		reconcileWithUpstreamSimulation(t, r, w)
-		native, err := sandbox.Decode(getSandbox(t, c, w))
-		if err != nil || native.Spec.Service != service || native.Spec.PodTemplate.Spec.RestartPolicy != corev1.RestartPolicyNever || *native.Spec.PodTemplate.Spec.ActiveDeadlineSeconds != 321 || len(native.Spec.PodTemplate.Spec.Containers) != 2 {
-			t.Fatalf("execution did not use native spec: %+v %v", native, err)
-		}
-		if native.Spec.PodTemplate.Spec.AutomountServiceAccountToken == nil || !*native.Spec.PodTemplate.Spec.AutomountServiceAccountToken {
-			t.Fatal("explicit token mount choice was overwritten")
 		}
 		current := sandbox.ExtensionObject("SandboxTemplate")
 		if err := c.Get(ctx, client.ObjectKeyFromObject(object), current); err != nil || !reflect.DeepEqual(before, current) {

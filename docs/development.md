@@ -156,21 +156,19 @@ Run profiles sequentially on a shared Docker host; CI matrix jobs use separate r
 
 | Setting | Purpose |
 | --- | --- |
-| `E2E_PROFILE` | `baseline` (default), `newer-kubernetes`, `operator-upgrade`, `connector-upgrade`, `sandbox-upgrade` or `shared-storage` |
-| `E2E_TEST` | Override the selected Go tests; any skip in an explicit selection fails the run |
+| `E2E_PROFILE` | `baseline` (default), `public-examples`, `newer-kubernetes`, `operator-upgrade`, `connector-upgrade`, `sandbox-upgrade` or `shared-storage` |
+| `E2E_TEST` | Select Go tests in all profiles except `public-examples`, which always runs both examples. An explicit selection fails on any skip. |
 | `E2E_IMAGE=repository:tag` | Use an already built local Operator image; no publication |
 | `E2E_CONNECTOR_IMAGE=repository:tag` | Use an already built local Connector image; no publication |
 | `E2E_CHART=/path/to/chart.tgz` | Install a packaged Chart |
 | `E2E_UPGRADE_FROM=0.0.6` | Override the published Operator upgrade source; the upgrade profiles use the pinned source by default |
 | `E2E_UPGRADE_CONNECTOR=true` | Include Connector when overriding the upgrade source in the baseline profile |
 | `E2E_CNI=cilium` | Install Cilium and execute ingress, ConnectorOnly and native egress traffic tests |
-| `E2E_SNAPSHOTS=true` | Install CSI snapshot fixtures and test workspace initialization |
 | `E2E_LOG_DIR` | Select the local log directory |
 
 ```sh
 make e2e
 E2E_CNI=cilium make e2e
-E2E_SNAPSHOTS=true make e2e
 E2E_PROFILE=newer-kubernetes make e2e
 E2E_PROFILE=operator-upgrade make e2e
 E2E_PROFILE=connector-upgrade make e2e
@@ -193,6 +191,10 @@ Connector management uses its dedicated rendered RBAC rather than administrator 
 It checks scoped metadata reads, write-result retries and guarded Secret/ConfigMap deletion.
 Startup tests verify leader handoff against the Kind API.
 Before a release candidate, review `versions.env` against the published releases.
+Pin `HTTP_EXAMPLES_REVISION` to a public `agentrally-examples` commit matching the linked HTTP Agent guide.
+Baseline runs the Operator manifests and calls the external quick start's `/chat` endpoint.
+Run `E2E_PROFILE=public-examples make e2e` to check just those examples.
+The tag workflow repeats this check with the anonymously retrieved release artifacts.
 Keep the Operator upgrade source pinned to the latest release preceding that candidate.
 CI runs all six profiles separately using the same candidate artifacts.
 Component upgrade tests start with a running private workspace and an already
@@ -224,14 +226,12 @@ A metadata-address fixture runs inside a temporary Docker container; its address
 Kind-only route are verified before requests.
 No real cloud metadata or host routes are used.
 
-Snapshot fixtures are pinned in [snapshots.sh](../tests/e2e/snapshots.sh).
-The Operator gains no fixture privileges or host socket access.
 An explicitly requested infrastructure profile must pass; missing infrastructure is a failure.
 
 Every initialized Kind run has a new directory under `.cache/e2e/`.
 Go test output appears in the terminal and is saved to `lifecycle.log`.
 Each profile has required scenarios; a missing, failed or skipped required case fails the run.
-Default baseline runs may skip unselected Kata, Cilium, snapshot, shared-storage and upgrade cases.
+Default baseline runs may skip unselected Kata, Cilium, shared-storage and upgrade cases.
 Those skips remain visible and provide no compatibility evidence.
 An explicit `E2E_TEST` selection must execute at least one scenario beyond the target
 guard and cannot contain a skipped case.

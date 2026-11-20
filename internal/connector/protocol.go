@@ -2,11 +2,14 @@ package connector
 
 import (
 	"net/http"
+	"regexp"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+var wireID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // RequestScope constrains resource identity. The authenticated management server
 // must authorize the caller; possession of these identifiers is not a credential.
@@ -29,11 +32,10 @@ type capabilityDocument struct {
 	InstanceDiagnostics   bool                `json:"instanceDiagnostics"`
 }
 
-func managementCapabilities(preview bool) capabilityDocument {
+func managementCapabilities() capabilityDocument {
 	crud := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}
 	get := []string{http.MethodGet}
 	return capabilityDocument{
-		InvocationPreview:     preview,
 		ScopedNamespaceCreate: true,
 		SecretCreateTypes:     secretCreateTypes,
 		InstanceDiagnostics:   true,

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	v1 "agentrally/operator/api/v1alpha1"
-	"agentrally/operator/internal/controller"
 	"agentrally/operator/internal/diagnostics"
 	"agentrally/operator/internal/sandbox"
 
@@ -15,7 +14,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -29,11 +27,6 @@ func (r *Reconciler) mapDependency(ctx context.Context, object client.Object) []
 	namespace, key := object.GetNamespace(), ""
 	throughTemplates := false
 	switch dependency := object.(type) {
-	case *v1.ClusterCapabilities:
-		if dependency.Name != "cluster" {
-			return nil
-		}
-		return r.dependencyRequests(ctx, "", "")
 	case *v1.AgentGroup:
 		namespace, key = dependency.NamespaceName(), "AgentGroup/"+dependency.Name
 	case *v1.AgentDefinition:
@@ -63,15 +56,8 @@ func (r *Reconciler) mapDependency(ctx context.Context, object client.Object) []
 }
 
 func (r *Reconciler) dependencyRequests(ctx context.Context, namespace, key string) []reconcile.Request {
-	var options []client.ListOption
-	if namespace != "" {
-		options = append(options, client.InNamespace(namespace))
-	}
-	if key != "" {
-		options = append(options, client.MatchingFields{dependencyIndex: key})
-	}
 	claims := &v1.AgentInstanceList{}
-	if err := r.List(ctx, claims, options...); err != nil {
+	if err := r.List(ctx, claims, client.InNamespace(namespace), client.MatchingFields{dependencyIndex: key}); err != nil {
 		ctrl.LoggerFrom(ctx).Error(diagnostics.SafeError(err), "Unable to map dependency to AgentInstances")
 		return nil
 	}
@@ -140,7 +126,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(sandbox.ExtensionObject("SandboxTemplate"), handler.EnqueueRequestsFromMapFunc(r.mapDependency)).
 		Watches(&v1.AgentDefinition{}, handler.EnqueueRequestsFromMapFunc(r.mapDependency)).
 		Watches(&v1.AgentGroup{}, handler.EnqueueRequestsFromMapFunc(r.mapDependency)).
-		Watches(&v1.ClusterCapabilities{}, handler.EnqueueRequestsFromMapFunc(r.mapDependency), builder.WithPredicates(controller.CapabilityChanges())).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.mapDependency)).
 		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(r.mapDependency)).Complete(r)
 }

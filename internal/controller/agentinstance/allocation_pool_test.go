@@ -123,222 +123,38 @@ func TestGroupPauseOnlyGatesNewAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		reconcileWithUpstreamSimulation(t, r, w)
+		reconcileAllocation(t, r, w)
 	}
 	if err := c.Get(ctx, client.ObjectKeyFromObject(w), &v1.AgentInstance{}); !apierrors.IsNotFound(err) {
 		t.Fatal("Group pause prevented finalization", err)
 	}
 }
 
-func TestManagedPrewarmingPolicySurvivesIdleReconciliationRestart(t *testing.T) {
+func TestGroupBudgetAloneCreatesNoSpareCapacity(t *testing.T) {
 	group, ns, definition, w, source := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2, IdleTTLSeconds: 60}
-	c, scheme := clientWithPublishedDefinitions(t, definition, group, ns, w, nativeTemplate(definition, source))
-	reconcileAllocation(t, &Reconciler{Client: c, Scheme: scheme}, w)
-	state := getAgentInstance(t, c, w)
-	pool := allocationObject(t, c, w, "SandboxWarmPool", state.Status.Provisioning.PoolName)
-	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 2 {
-		t.Fatal("prewarming policy ignored", replicas)
-	}
-	external := pool.DeepCopy()
-	external.SetName("external")
-	external.SetOwnerReferences(nil)
-	external.SetLabels(nil)
-	external.SetResourceVersion("")
-	if err := c.Create(ctx, external); err != nil {
-		t.Fatal(err)
-	}
-	beforeExternal := external.DeepCopy()
-	group.Spec.Prewarming.Replicas = 1
-	anchor := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	manager := &allocation.Manager{Client: c, Scheme: scheme, Now: func() time.Time { return anchor }}
-	prune := func() bool {
-		t.Helper()
-		pending, err := manager.Prune(ctx, group)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pending
-	}
-	prune()
-	pool = allocationObject(t, c, w, "SandboxWarmPool", pool.GetName())
-	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 1 {
-		t.Fatal("changed policy was not reconciled", replicas)
-	}
-	state.Status.Provisioning.CompletedAt = nil
-	state.Status.Provisioning.TimedOutAt = ptr.To(metav1.NewTime(anchor))
-	if err := c.Status().Update(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Delete(ctx, getClaim(t, c, w)); err != nil {
-		t.Fatal(err)
-	}
-	if prune() {
-		t.Fatal("idle capacity deleted before its TTL")
-	}
-	pool = allocationObject(t, c, w, "SandboxWarmPool", pool.GetName())
-	unusedSince := pool.GetAnnotations()["arally.io/unused-since"]
-	if unusedSince == "" {
-		t.Fatal("idle anchor was not persisted")
-	}
-	manager = &allocation.Manager{Client: c, Scheme: scheme, Now: func() time.Time { return anchor.Add(59 * time.Second) }}
-	if prune() {
-		t.Fatal("manager restart reset or shortened idle retention")
-	}
-	state.Status.Provisioning.TimedOutAt = nil
-	if err := c.Status().Update(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	prune()
-	pool = allocationObject(t, c, w, "SandboxWarmPool", pool.GetName())
-	if pool.GetAnnotations()["arally.io/unused-since"] != "" {
-		t.Fatal("active reference did not clear idle anchor")
-	}
-	state.Status.Provisioning.CompletedAt = nil
-	state.Status.Provisioning.TimedOutAt = ptr.To(metav1.NewTime(anchor))
-	if err := c.Status().Update(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	prune()
-	manager = &allocation.Manager{Client: c, Scheme: scheme, Now: func() time.Time { return anchor.Add(119 * time.Second) }}
-	if !prune() {
-		t.Fatal("unused pool survived its persisted TTL")
-	}
-	prune()
-	allocationObject(t, c, w, "SandboxTemplate", state.Status.Provisioning.TemplateName)
-	if after := allocationObject(t, c, w, "SandboxWarmPool", "external"); !reflect.DeepEqual(beforeExternal, after) {
-		t.Fatal("prewarming policy modified external capacity")
-	}
-}
-
-func TestManagedSpareBudgetRedistributesWithoutIncreasingTotal(t *testing.T) {
-	group, ns, _, _, _ := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 3, MaxTotalReplicas: ptr.To(int32(4)), IdleTTLSeconds: 300}
-	var objects []client.Object
-	for _, name := range []string{"a", "b", "c", "retained", "external"} {
-		pool := sandbox.ExtensionObject("SandboxWarmPool")
-		pool.SetName(name)
-		pool.SetNamespace(ns.Name)
-		pool.SetLabels(map[string]string{allocation.ManagedLabel: "true"})
-		pool.SetOwnerReferences(ns.OwnerReferences)
-		pool.Object["spec"] = map[string]interface{}{"replicas": int64(9)}
-		if name == "retained" {
-			pool.SetAnnotations(map[string]string{"arally.io/existing-workspace": "true"})
-		}
-		if name == "external" {
-			pool.SetLabels(nil)
-			pool.SetOwnerReferences(nil)
-		}
-		objects = append(objects, pool)
-	}
-	c, scheme := testutil.Client(t, objects...)
-	converged := false
-	counted := interceptor.NewClient(c, interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-		if err := c.Patch(ctx, object, patch, options...); err != nil {
-			return err
-		}
-		if converged {
-			pools := sandbox.ExtensionList("SandboxWarmPool")
-			if err := c.List(ctx, pools); err != nil {
-				return err
-			}
-			var total int64
-			for _, pool := range pools.Items {
-				if pool.GetLabels()[allocation.ManagedLabel] == "true" {
-					replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas")
-					total += replicas
-				}
-			}
-			if total > 4 {
-				t.Fatalf("redistribution exceeded total budget: %d", total)
-			}
-		}
-		return nil
-	}})
-	manager := allocation.Manager{Client: counted, Reader: c, Scheme: scheme}
-	if _, err := manager.Prune(ctx, group); err != nil {
-		t.Fatal(err)
-	}
-	converged = true
-	for name, expected := range map[string]int64{"a": 2, "b": 1, "c": 1, "retained": 0, "external": 9} {
-		pool := sandbox.ExtensionObject("SandboxWarmPool")
-		if err := c.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: name}, pool); err != nil {
-			t.Fatal(err)
-		}
-		if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != expected {
-			t.Fatalf("%s replicas=%d, want %d", name, replicas, expected)
-		}
-	}
-	added := objects[0].DeepCopyObject().(client.Object)
-	added.SetName("d")
-	added.SetResourceVersion("")
-	added.(*unstructured.Unstructured).Object["spec"] = map[string]interface{}{"replicas": int64(0)}
-	if err := c.Create(ctx, added); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Prune(ctx, group); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Prune(ctx, group); err != nil {
-		t.Fatal("idempotent budget reconciliation failed", err)
-	}
-	terminating := sandbox.ExtensionObject("SandboxWarmPool")
-	if err := c.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: "a"}, terminating); err != nil {
-		t.Fatal(err)
-	}
-	terminating.SetFinalizers([]string{"test/pool-cleanup"})
-	if err := c.Update(ctx, terminating); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Delete(ctx, terminating); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Prune(ctx, group); err != nil {
-		t.Fatal("terminating pool budget was redistributed too early", err)
-	}
-}
-
-func TestNewPoolsStartWithoutSpareBudgetOvershoot(t *testing.T) {
-	group, ns, definition, w, source := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 3, MaxTotalReplicas: ptr.To(int32(1))}
+	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 3}
 	c, scheme := clientWithPublishedDefinitions(t, group, ns, definition, w, nativeTemplate(definition, source))
 	r := &Reconciler{Client: c, Reader: c, Scheme: scheme}
 	reconcileAllocation(t, r, w)
 	state := getAgentInstance(t, c, w)
 	pool := allocationObject(t, c, w, "SandboxWarmPool", state.Status.Provisioning.PoolName)
 	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 0 {
-		t.Fatal("allocation bypassed the shared spare budget")
+		t.Fatal("instance requested spares without Definition prewarming")
 	}
-}
-
-func TestDefinitionRetirementLeavesSiblingBudgetToGroup(t *testing.T) {
-	group, ns, _, _, _ := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 3, MaxTotalReplicas: ptr.To(int32(4)), IdleTTLSeconds: 300}
-	pool := sandbox.ExtensionObject("SandboxWarmPool")
-	pool.SetName("other-definition")
-	pool.SetNamespace(ns.Name)
-	pool.SetOwnerReferences(ns.OwnerReferences)
-	pool.SetLabels(map[string]string{allocation.ManagedLabel: "true", "arally.io/definition-uid": "other-definition-uid"})
-	pool.Object["spec"] = map[string]interface{}{"replicas": int64(0)}
-	c, scheme := testutil.Client(t, pool)
+	// An existing pool may have been scaled under the former per-pool policy.
+	if err := unstructured.SetNestedField(pool.Object, int64(2), "spec", "replicas"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Update(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	manager := allocation.Manager{Client: c, Reader: c, Scheme: scheme}
-	if _, err := manager.RetireDefinition(ctx, group, "deleted-definition-uid"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Get(ctx, client.ObjectKeyFromObject(pool), pool); err != nil {
-		t.Fatal(err)
-	}
-	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 0 {
-		t.Fatal("definition cleanup redistributed a sibling's capacity")
-	}
 	if _, err := manager.Prune(ctx, group); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Get(ctx, client.ObjectKeyFromObject(pool), pool); err != nil {
-		t.Fatal(err)
-	}
-	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 3 {
-		t.Fatal("Group reconciliation did not apply its budget")
+	pool = allocationObject(t, c, w, "SandboxWarmPool", pool.GetName())
+	if replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas"); replicas != 0 {
+		t.Fatal("Group retained spare targets without Definition demand")
 	}
 }
 
@@ -557,62 +373,6 @@ func TestAutomaticPoolsShareConfigurationButSeparateCredentialsAndWorkspaces(t *
 	}
 	if len(pools.Items) != 4 {
 		t.Fatalf("expected four configuration pools, got %d", len(pools.Items))
-	}
-}
-
-func TestSharedPoolKeepsEachAllocatedWorkspacePrivate(t *testing.T) {
-	group, ns, definition, first, _ := testutil.Fixture()
-	definition.Spec.TemplateRef, definition.Spec.Template = nil, "coding"
-	definition.Spec.Container = &v1.AgentContainerSpec{Image: "example.com/coding:v1"}
-	first.Spec.Workspace = &v1.WorkspaceMount{VolumeClaimTemplate: ptr.To(workspaceVolumeSpec()), MountPath: "/workspace"}
-	second := first.DeepCopy()
-	second.Name, second.UID = "second", "second-uid"
-	c, scheme := clientWithPublishedDefinitions(t, definition, group, ns, first, second)
-	r := &Reconciler{Client: c, Scheme: scheme}
-	poolName := ""
-	var previousPVC string
-	for _, claim := range []*v1.AgentInstance{first, second} {
-		reconcileWithUpstreamSimulation(t, r, claim)
-		pod := ownedExecutionPod(t, c, claim)
-		reconcileWithUpstreamSimulation(t, r, claim)
-		state := getAgentInstance(t, c, claim)
-		testutil.Condition(t, state.Status.Conditions, "ConfigurationApplied", metav1.ConditionTrue)
-		pvcName := state.Status.VolumeClaims["agentrally-workspace"]
-		if pvcName == "" || pvcName == previousPVC {
-			t.Fatal("allocations shared or failed to report a workspace PVC", state.Status.VolumeClaims)
-		}
-		previousPVC = pvcName
-		if poolName != "" && state.Status.Provisioning.PoolName != poolName {
-			t.Fatal("instance-specific PVC names split identical configurations into different pools")
-		}
-		poolName = state.Status.Provisioning.PoolName
-		for i := range pod.Spec.Volumes {
-			if pod.Spec.Volumes[i].Name == "agentrally-workspace" {
-				if pod.Spec.Volumes[i].PersistentVolumeClaim.ClaimName != pvcName {
-					t.Fatal("reported workspace differs from the owned Pod mount")
-				}
-				pod.Spec.Volumes[i].PersistentVolumeClaim.ClaimName = "another-users-volume"
-			}
-		}
-		config, err := r.prepareExecutionConfiguration(ctx, state, group, sandbox.Running)
-		if err != nil {
-			t.Fatal(err)
-		}
-		desired := sandbox.ExecutionPodTemplate(state.Status.SandboxName, config.PodTemplate, config.VolumeClaimTemplates)
-		if observed := observeConfiguration(desired, pod, config.AgentContainer, config.Revision); observed.Condition.Reason != "RestartRequired" {
-			t.Fatal("a wrong instantiated PVC was accepted as the desired workspace", observed)
-		}
-		pool := allocationObject(t, c, claim, "SandboxWarmPool", poolName)
-		if err := unstructured.SetNestedField(pool.Object, int64(2), "spec", "replicas"); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Update(ctx, pool); err != nil {
-			t.Fatal(err)
-		}
-		reconcileWithUpstreamSimulation(t, r, claim)
-		if got, _, _ := unstructured.NestedInt64(allocationObject(t, c, claim, "SandboxWarmPool", poolName).Object, "spec", "replicas"); got != 2 {
-			t.Fatal("workspace allocation reset explicitly enabled prewarming")
-		}
 	}
 }
 

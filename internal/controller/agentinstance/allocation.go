@@ -116,10 +116,6 @@ func (r *Reconciler) completePoolAllocation(ctx context.Context, w *v1.AgentInst
 		return err
 	}
 	config := allocation.Configuration{PodTemplate: pod.DeepCopy(), Service: service, VolumeClaimTemplates: claims}
-	config.SnapshotSources, err = allocation.SnapshotSources(selected)
-	if err != nil {
-		return err
-	}
 	for _, container := range pod.Spec.Containers {
 		for _, env := range container.Env {
 			if env.Name == podconfig.RevisionEnv {

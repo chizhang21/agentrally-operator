@@ -16,8 +16,6 @@ spec:
   # templateRef:
   #   name: custom-agent
   agentContainer: agent
-  # Optional invocation preview contract; only declare it for an image implementing it.
-  # invocationProtocol: HTTPJSONSSEV1
   container:
     image: ghcr.io/chizhang21/agentrally-demo-agent:v0.0.3@sha256:7026fcd4ae6b6a6b33d2200ca260feff62296fbab26c651436fda69879a66ca5
     imagePullPolicy: IfNotPresent
@@ -79,7 +77,8 @@ spec:
     # serviceAccountName: agent-runtime
     # Optional: choose a non-root UID; omit to use the image or admission default.
     # runAsUser: 1000
-  # Zero disables proactive preparation. Raising it requires a Group prewarming cap.
+  # Set to 1 to request one spare for this stateless, probe-checked Agent.
+  # Also allow at least one spare in 02-group.yaml. Prepared=True reports ready capacity.
   prewarming:
     replicas: 0
   # Optional private PVC default; unavailable for proactive preparation.

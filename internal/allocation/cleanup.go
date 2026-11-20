@@ -107,16 +107,10 @@ func (m *Manager) prune(ctx context.Context, group *v1.AgentGroup, definitionUID
 		if !managedByGroup(pool, group) || (definitionUID != "" && pool.GetLabels()[definitionUIDLabel] != string(definitionUID)) {
 			continue
 		}
-		if err := m.reconcilePoolUsage(ctx, pool, group, used[pool.GetName()]); err != nil {
-			return false, err
-		}
 		if used[pool.GetName()] {
 			if definitionUID != "" {
 				pending = true
 			}
-			continue
-		}
-		if definitionUID == "" && m.retainIdlePool(pool, group) {
 			continue
 		}
 		pending = true

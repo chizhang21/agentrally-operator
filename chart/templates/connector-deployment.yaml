@@ -51,9 +51,6 @@ spec:
             - --health-probe-bind-address=:8081
             - {{ printf "--connector-endpoint=%s" .Values.connector.endpoint | quote }}
             - {{ printf "--connector-id=%s" .Values.connector.id | quote }}
-            {{- if .Values.connector.invocationPreview }}
-            - --connector-invocation-preview=true
-            {{- end }}
             {{- with .Values.connector.caFile }}
             - {{ printf "--connector-ca-file=%s" . | quote }}
             {{- end }}
@@ -71,10 +68,6 @@ spec:
               path: /readyz
               port: health
           env:
-            - name: OPERATOR_RELEASE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.labels['app.kubernetes.io/instance']
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:

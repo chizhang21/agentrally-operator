@@ -17,7 +17,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -25,7 +24,7 @@ func TestDefinitionPrewarming(t *testing.T) {
 	kube, kubeconfig := e2eClient(t)
 	ctx := t.Context()
 	group := readyGroup(t, ctx, kube, "definition-prewarming")
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 1, MaxTotalReplicas: ptr.To(int32(1))}
+	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 1}
 	update(t, ctx, kube, group)
 	settings := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "settings", Namespace: group.Status.Namespace}, Data: map[string]string{"VALUE": "initial"}}
 	create(t, ctx, kube, settings)

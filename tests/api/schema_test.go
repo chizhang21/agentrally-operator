@@ -65,7 +65,7 @@ func TestNativeObjectsSurviveStructuralPruning(t *testing.T) {
 			}
 			if kind == "agentgroup" {
 				object["spec"].(map[string]interface{})["allocationPaused"] = true
-				object["spec"].(map[string]interface{})["prewarming"] = map[string]interface{}{"replicas": int64(2), "idleTTLSeconds": int64(300)}
+				object["spec"].(map[string]interface{})["prewarming"] = map[string]interface{}{"replicas": int64(2)}
 				object["spec"].(map[string]interface{})["limitRange"] = map[string]interface{}{"limits": []interface{}{map[string]interface{}{
 					"type": "Container", "default": map[string]interface{}{"cpu": "1", "memory": "128Mi"},
 				}}}

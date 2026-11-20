@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	v1 "agentrally/operator/api/v1alpha1"
 	"agentrally/operator/internal/allocation"
 	"agentrally/operator/internal/podconfig"
 	"agentrally/operator/internal/testutil"
@@ -87,10 +88,6 @@ func TestConfigurationReferenceCoverageAndOptionalMissing(t *testing.T) {
 		{Name: "projected", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "projected"}, Optional: &yes}}, {ConfigMap: &corev1.ConfigMapProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "projected"}, Optional: &yes}}}}}},
 	}
 	template.Spec.ImagePullSecrets = []corev1.LocalObjectReference{{Name: "pull"}}
-	refs := configurationReferences(template)
-	if len(refs) != 5 {
-		t.Fatalf("references %#v", refs)
-	}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pull", Namespace: "team", ResourceVersion: "1"}}
 	missing, err := configRevision(context.Background(), configurationReader(t, secret), "team", allocation.Configuration{PodTemplate: template, AgentContainer: ""})
 	if err != nil {
@@ -154,6 +151,8 @@ func TestConfigurationMarkerAndContainerSelection(t *testing.T) {
 
 func TestConfigurationObservationRequiresActualPodEvidence(t *testing.T) {
 	template := configurationFixture()
+	template.Spec.Volumes = []corev1.Volume{{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "private-a"}}}}
+	template.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}}
 	template.Spec.Containers[0].Resources = corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")},
 		Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")},
@@ -178,6 +177,7 @@ func TestConfigurationObservationRequiresActualPodEvidence(t *testing.T) {
 		{"markerless pool", func(p *corev1.Pod) { podconfig.StripMarkers(&p.Spec) }, metav1.ConditionUnknown, "ConfigurationUnverified"},
 		{"removed env", func(p *corev1.Pod) { p.Spec.Containers[0].Env = p.Spec.Containers[0].Env[1:] }, metav1.ConditionFalse, "RestartRequired"},
 		{"changed command", func(p *corev1.Pod) { p.Spec.Containers[0].Command = []string{"old-command"} }, metav1.ConditionFalse, "RestartRequired"},
+		{"wrong workspace PVC", func(p *corev1.Pod) { p.Spec.Volumes[0].PersistentVolumeClaim.ClaimName = "private-b" }, metav1.ConditionFalse, "RestartRequired"},
 		{"changed resources", func(p *corev1.Pod) {
 			p.Spec.Containers[0].Resources.Limits = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}
 		}, metav1.ConditionFalse, "RestartRequired"},
@@ -363,9 +363,14 @@ func TestConfigurationReferenceOptionalDefaults(t *testing.T) {
 func TestAgentInstanceAppliedRevisionAndRotation(t *testing.T) {
 	group, ns, definition, w, source := testutil.Fixture()
 	source.Spec.Containers[0].Env = append(source.Spec.Containers[0].Env, secretReference("credentials", "token", false))
+	definition.Spec.ModelProvider = &v1.ModelProvider{
+		BaseURL: "https://model.example/v1", Model: "agent",
+		APIKeySecretRef: corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "credentials"}, Key: "token"},
+	}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credentials", Namespace: w.Namespace}, Data: map[string][]byte{"token": []byte("old-value")}}
 	c, scheme := clientWithPublishedDefinitions(t, definition, nativeTemplate(definition, source), group, ns, w, secret)
-	r := &Reconciler{Client: c, Scheme: scheme}
+	reader := &diagnosticReader{Reader: c, calls: map[string]int{}}
+	r := &Reconciler{Client: c, Reader: reader, Scheme: scheme}
 	reconcileWithUpstreamSimulation(t, r, w)
 	pod := ownedExecutionPod(t, c, w)
 	reconcileWithUpstreamSimulation(t, r, w)
@@ -381,7 +386,11 @@ func TestAgentInstanceAppliedRevisionAndRotation(t *testing.T) {
 	if err := c.Update(ctx, secret); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	clear(reader.calls)
+	reconcileAllocation(t, r, w)
+	if got := reader.calls["*v1.Secret/credentials"]; got != 1 {
+		t.Fatalf("rotated model and Pod credentials required %d reads in one reconciliation", got)
+	}
 	state = getAgentInstance(t, c, w)
 	assertReason(t, state, "ConfigurationApplied", "RestartRequired")
 	assertReason(t, state, "Ready", "RestartRequired")

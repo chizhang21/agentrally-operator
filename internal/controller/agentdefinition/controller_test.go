@@ -180,7 +180,7 @@ func TestDefinitionCannotPublishOutsideReadyGroup(t *testing.T) {
 func TestDefinitionDeletionDrainsOnlyItsCapacityAfterNativeClaims(t *testing.T) {
 	ctx := context.Background()
 	group, ns, object, _, _ := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2, IdleTTLSeconds: 600}
+	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2}
 	object.Finalizers = []string{Finalizer}
 	template := sandbox.ExtensionObject("SandboxTemplate")
 	template.SetName("allocation-template")

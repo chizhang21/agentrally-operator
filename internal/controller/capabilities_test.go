@@ -28,14 +28,13 @@ func TestCapabilityEventsIgnoreAuditTimestamps(t *testing.T) {
 	if filter.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
 		t.Fatal("informational node inventory woke consumers")
 	}
-	after.Status.Conditions = []metav1.Condition{{Type: "StorageDiscoveryReady", Status: metav1.ConditionFalse, Reason: "DiscoveryFailed"}}
+	after.Status.Sections[0].Name = "NetworkPolicyDiscoveryReady"
+	after.Status.ObservedGeneration = after.Generation
+	after.Status.Sections[0].LastSuccessAt = before.Status.ObservedAt
+	after.Status.Conditions = []metav1.Condition{{Type: "NetworkPolicyDiscoveryReady", Status: metav1.ConditionTrue, ObservedGeneration: after.Generation}}
+	after.Status.NetworkPolicy = &v1.NetworkPolicyObservation{Status: "Unsupported"}
 	if !filter.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
-		t.Fatal("discovery failure did not wake consumers")
-	}
-	after = before.DeepCopy()
-	after.Status.Runtimes = []v1.RuntimeObservation{{Name: "kata", Status: "Observed"}}
-	if !filter.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
-		t.Fatal("runtime change did not wake consumers")
+		t.Fatal("confirmed unsupported NetworkPolicy did not wake consumers")
 	}
 	if !filter.Delete(event.DeleteEvent{Object: before}) || !filter.Create(event.CreateEvent{Object: before}) {
 		t.Fatal("report creation/deletion was suppressed")

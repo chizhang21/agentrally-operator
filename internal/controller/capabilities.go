@@ -2,13 +2,13 @@ package controller
 
 import (
 	v1 "agentrally/operator/api/v1alpha1"
+	"agentrally/operator/internal/capabilities"
 
-	"k8s.io/apimachinery/pkg/api/equality"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// CapabilityChanges ignores audit timestamps and informational node inventories.
+// CapabilityChanges wakes policy Groups when usable network evidence changes.
 // Periodic reconciliation still checks freshness and recovers missed events.
 func CapabilityChanges() predicate.Predicate {
 	return predicate.Funcs{UpdateFunc: func(update event.UpdateEvent) bool {
@@ -17,11 +17,6 @@ func CapabilityChanges() predicate.Predicate {
 		if !beforeOK || !afterOK {
 			return true
 		}
-		left, right := before.Status.DeepCopy(), after.Status.DeepCopy()
-		left.ObservedAt, right.ObservedAt = nil, nil
-		left.Sections, right.Sections = nil, nil
-		left.Platforms, right.Platforms = nil, nil
-		left.ExtendedResources, right.ExtendedResources = nil, nil
-		return before.Generation != after.Generation || !equality.Semantic.DeepEqual(left, right)
+		return capabilities.NetworkCondition(before, 0).Status != capabilities.NetworkCondition(after, 0).Status
 	}}
 }

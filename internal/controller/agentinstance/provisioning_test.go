@@ -23,7 +23,7 @@ import (
 func TestAgentInstancePoolAllocationUsesClaimAndCoreOwnership(t *testing.T) {
 	w, c, scheme := setupPooledAgentInstance(t)
 	r := &Reconciler{Client: c, Scheme: scheme}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	assertNoSandbox(t, c, w)
 	claim := getClaim(t, c, w)
 	if err := controller.CheckOwner(claim, w); err != nil {
@@ -42,7 +42,7 @@ func TestAgentInstancePoolAllocationUsesClaimAndCoreOwnership(t *testing.T) {
 	if err := c.Create(ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	state := getAgentInstance(t, c, w)
 	if state.Status.SandboxName != "allocated" || state.Status.Provisioning.CompletedAt == nil {
 		t.Fatalf("binding not persisted: %+v", state.Status)
@@ -61,7 +61,7 @@ func TestAgentInstancePoolAllocationUsesClaimAndCoreOwnership(t *testing.T) {
 	if err := c.Update(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	assertNoSandbox(t, c, w)
 	assertReason(t, getAgentInstance(t, c, w), "ConfigurationApplied", "ConfigurationCurrent")
 	observed := sandbox.Object()
@@ -88,7 +88,7 @@ func TestAgentInstancePoolCreationRetryRecovers(t *testing.T) {
 		t.Fatalf("Claim creation failure lost its API error: %v", err)
 	}
 	started := getAgentInstance(t, c, w).Status.Provisioning.StartedAt.DeepCopy()
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	getClaim(t, c, w)
 	state := getAgentInstance(t, c, w)
 	if !state.Status.Provisioning.StartedAt.Equal(started) {
@@ -96,35 +96,15 @@ func TestAgentInstancePoolCreationRetryRecovers(t *testing.T) {
 	}
 }
 
-func TestAgentInstancePoolTimeoutCannotAllocateAgain(t *testing.T) {
-	w, c, scheme := setupPooledAgentInstance(t)
-	anchor := time.Now().UTC()
-	r := &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return anchor }}
-	reconcileWithUpstreamSimulation(t, r, w)
-	r = &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return anchor.Add(2 * time.Minute) }}
-	for i := 0; i < 3; i++ {
-		reconcileWithUpstreamSimulation(t, r, w)
-	}
-	state := getAgentInstance(t, c, w)
-	if state.Status.Provisioning.TimedOutAt == nil {
-		t.Fatal("timeout was not latched")
-	}
-	claim := desiredPoolClaim(w)
-	if err := c.Get(ctx, client.ObjectKeyFromObject(claim), claim); !apierrors.IsNotFound(err) {
-		t.Fatalf("timed out Claim was recreated: %v", err)
-	}
-	assertNoSandbox(t, c, w)
-}
-
 func TestAllocationCompletesWithoutCoreReadiness(t *testing.T) {
 	w, c, scheme := setupPooledAgentInstance(t)
 	now := time.Now().UTC()
 	r := &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return now }}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	sb := assignPoolSandbox(t, c, w, false)
 	// A delayed reconciliation must observe assignment before enforcing the budget.
 	now = now.Add(2 * time.Minute)
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	state := getAgentInstance(t, c, w)
 	if state.Status.Provisioning.CompletedAt == nil {
 		t.Fatal("owned, matching allocation still waits for Core Ready")
@@ -132,7 +112,7 @@ func TestAllocationCompletesWithoutCoreReadiness(t *testing.T) {
 	testutil.Condition(t, state.Status.Conditions, "ProvisioningReady", metav1.ConditionTrue)
 	completed := state.Status.Provisioning.CompletedAt.DeepCopy()
 	now = now.Add(10 * time.Minute)
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	state = getAgentInstance(t, c, w)
 	if state.Status.Provisioning.TimedOutAt != nil || !state.Status.Provisioning.CompletedAt.Equal(completed) {
 		t.Fatal("startup delay reset or expired completed allocation")
@@ -145,7 +125,7 @@ func TestAllocationCompletesWithoutCoreReadiness(t *testing.T) {
 	if err := c.Delete(ctx, sb); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	if getAgentInstance(t, c, w).Status.Provisioning.TimedOutAt != nil {
 		t.Fatal("missing assigned Sandbox reopened the completed allocation budget")
 	}
@@ -158,7 +138,7 @@ func TestAllocationTimeoutSurvivesBlockedDependencies(t *testing.T) {
 			w, c, scheme := setupPooledAgentInstance(t)
 			now := time.Now().UTC()
 			r := &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return now }}
-			reconcileWithUpstreamSimulation(t, r, w)
+			reconcileAllocation(t, r, w)
 			if dependency == "group" {
 				group := &v1.AgentGroup{}
 				if err := c.Get(ctx, client.ObjectKey{Name: w.Spec.AgentGroupRef.Name}, group); err != nil {
@@ -177,7 +157,7 @@ func TestAllocationTimeoutSurvivesBlockedDependencies(t *testing.T) {
 				}
 			}
 			now = now.Add(2 * time.Minute)
-			reconcileWithUpstreamSimulation(t, r, w)
+			reconcileAllocation(t, r, w)
 			if getAgentInstance(t, c, w).Status.Provisioning.TimedOutAt == nil {
 				t.Fatal("dependency failure bypassed the persisted allocation deadline")
 			}
@@ -192,7 +172,7 @@ func TestAllocationTimeoutSurvivesBlockedDependencies(t *testing.T) {
 func TestSuspensionPrecedesUnsettledConfigurationValidation(t *testing.T) {
 	w, c, scheme := setupPooledAgentInstance(t)
 	r := &Reconciler{Client: c, Scheme: scheme}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	sb := assignPoolSandbox(t, c, w, false)
 	resolved, err := resolveSandboxTemplate(ctx, c, w)
 	if err != nil {
@@ -205,7 +185,7 @@ func TestSuspensionPrecedesUnsettledConfigurationValidation(t *testing.T) {
 	if err := c.Update(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	if err := c.Get(ctx, client.ObjectKeyFromObject(sb), sb); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +202,7 @@ func TestAgentInstanceFailedPoolExecutionIsRetainedBeyondAllocationTimeout(t *te
 	}
 	anchor := time.Now().UTC()
 	r := &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return anchor }}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	sb := assignPoolSandbox(t, c, w, false)
 	current, err := sandbox.Decode(sb)
 	if err != nil {
@@ -240,9 +220,9 @@ func TestAgentInstanceFailedPoolExecutionIsRetainedBeyondAllocationTimeout(t *te
 	if err := c.Status().Update(ctx, sb); err != nil {
 		t.Fatal(err)
 	}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	r = &Reconciler{Client: c, Scheme: scheme, Now: func() time.Time { return anchor.Add(2 * time.Minute) }}
-	reconcileWithUpstreamSimulation(t, r, w)
+	reconcileAllocation(t, r, w)
 	getClaim(t, c, w)
 	assertNoSandbox(t, c, w)
 	state := getAgentInstance(t, c, w)

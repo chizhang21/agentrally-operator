@@ -9,13 +9,18 @@ for tool in "$KIND" docker kubectl helm go curl timeout tee awk sha256sum git rg
 done
 source tests/e2e/versions.env
 export E2E_PROFILE=${E2E_PROFILE:-baseline}
+export E2E_HTTP_EXAMPLES_REVISION="$HTTP_EXAMPLES_REVISION"
 explicit_test=${E2E_TEST:+true}
 node=$KIND_NODE_BASELINE
 upstream_version=$SANDBOX_VERSION
 upstream_sha=$SANDBOX_SHA256
-required='TestPublishedExamples TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestOperatorLifecycle TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestConnectorManagement'
+required='TestClusterChecks TestPublishedExamples TestHTTPAgentQuickStart TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestOperatorLifecycle TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestConnectorManagement'
 case "$E2E_PROFILE" in
   baseline) ;;
+  public-examples)
+    required='TestPublishedExamples TestHTTPAgentQuickStart'
+    export E2E_TEST='^(TestPublishedExamples|TestHTTPAgentQuickStart)$'
+    ;;
   newer-kubernetes)
     node=$KIND_NODE_NEWER
     required='TestPublishedExamples TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries'
@@ -47,9 +52,8 @@ if [[ -n ${E2E_UPGRADE_FROM:-} ]]; then
   required=TestChartUpgrade
   export E2E_TEST=${E2E_TEST:-'^TestChartUpgrade$'}
 fi
-if [[ "$explicit_test" == true ]]; then required=''; fi
+if [[ "$explicit_test" == true && "$E2E_PROFILE" != public-examples ]]; then required=''; fi
 export E2E_CNI=${E2E_CNI:-kindnet}
-export E2E_SNAPSHOTS=${E2E_SNAPSHOTS:-false}
 export E2E_RUNTIME_CLASS=${E2E_RUNTIME_CLASS:-}
 if [[ -n ${E2E_RUNTIME_MANIFEST:-} && ! -f "$E2E_RUNTIME_MANIFEST" ]]; then
   echo 'E2E_RUNTIME_MANIFEST must name a local runtime installation manifest.' >&2
@@ -64,7 +68,6 @@ if [[ -n ${E2E_KIND_CONFIG:-} && "$E2E_CNI" == cilium ]]; then
   exit 1
 fi
 case "$E2E_CNI" in kindnet|cilium) ;; *) echo 'E2E_CNI must be kindnet or cilium.' >&2; exit 1 ;; esac
-case "$E2E_SNAPSHOTS" in true|false) ;; *) echo 'E2E_SNAPSHOTS must be true or false.' >&2; exit 1 ;; esac
 chart=${E2E_CHART:-chart}
 if [[ ! -f "$chart" && ! -f "$chart/Chart.yaml" ]]; then
   echo 'E2E_CHART must name a local Chart directory or archive.' >&2
@@ -102,7 +105,7 @@ finish() {
   if [[ "$created" == true ]]; then
     if (( result != 0 )); then
       kubectl --request-timeout=5s get pods,events -A -o yaml > "$logs/resources.yaml" 2>&1 || true
-      kubectl --request-timeout=5s get agentdefinitions,agentinstances,agentgroups,clustercapabilities -A -o yaml > "$logs/agentrally-resources.yaml" 2>&1 || true
+      kubectl --request-timeout=5s get agentdefinitions,agentinstances,agentgroups,clustercapabilities,clusterchecks -A -o yaml > "$logs/agentrally-resources.yaml" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agentrally-system logs deployment/agentrally-operator --pod-running-timeout=5s --all-containers > "$logs/operator.log" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agentrally-system logs deployment/agentrally-operator-connector --pod-running-timeout=5s --all-containers > "$logs/connector.log" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agent-sandbox-system logs deployment/agent-sandbox-controller --pod-running-timeout=5s --all-containers > "$logs/upstream.log" 2>&1 || true
@@ -159,6 +162,7 @@ fi
 {
   printf 'profile=%s\nselected_tests=%s\nrequired_tests=%s\n' "$E2E_PROFILE" "${E2E_TEST:-.}" "$required"
   printf 'public_release=%s\nupgrade_connector=%s\n' "${E2E_PUBLIC_RELEASE:-false}" "${E2E_UPGRADE_CONNECTOR:-false}"
+  printf 'http_examples_revision=%s\n' "$HTTP_EXAMPLES_REVISION"
   printf 'source_commit=%s\n' "$(git rev-parse HEAD)"
   git status --porcelain --untracked-files=normal
   printf 'tracked_diff_sha256='; git diff --binary --no-ext-diff HEAD | sha256sum
@@ -216,11 +220,6 @@ load_image() {
   docker image save --platform="$platform" -o "$temporary/image.tar" "$1"
   "$KIND" load image-archive "$temporary/image.tar" --name "$cluster"
 }
-if [[ "$E2E_SNAPSHOTS" == true ]]; then
-  # Preload pinned fixture images through Docker before starting their Pods.
-  source tests/e2e/snapshots.sh
-  install_snapshot_fixtures "$temporary" "$platform"
-fi
 load_image "$image"
 load_image "$connector_image"
 docker pull --platform="$platform" docker.io/library/busybox:1.37.0
@@ -278,14 +277,9 @@ else
     --set connector.image.pullPolicy=IfNotPresent --set image.pullPolicy=IfNotPresent --wait --timeout=240s
 fi
 export E2E_IMAGE="$image" E2E_CONNECTOR_IMAGE="$connector_image"
-set +e
 AGENTRALLY_E2E_KUBECONFIG="$KUBECONFIG" GOWORK=off \
   go test -p=1 -tags=e2e ./cmd/... ./tests/e2e -run "${E2E_TEST:-.}" -count=1 -timeout=50m -v 2>&1 \
   | tee "$logs/lifecycle.log"
-test_results=("${PIPESTATUS[@]}")
-set -e
-if (( test_results[0] != 0 )); then exit "${test_results[0]}"; fi
-if (( test_results[1] != 0 )); then exit "${test_results[1]}"; fi
 # Explicit selections cannot succeed through a skip. Optional platform cases in
 # the default suite are visible in the log but do not count as compatibility proof.
 if [[ -n ${E2E_TEST:-} ]] && grep -Eq '^[[:space:]]*--- SKIP:' "$logs/lifecycle.log"; then

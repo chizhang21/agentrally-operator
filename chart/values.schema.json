@@ -132,7 +132,8 @@
           "type": "string"
         },
         "invocationPreview": {
-          "type": "boolean"
+          "enum": [false],
+          "description": "Legacy disabled value accepted during upgrades."
         },
         "replicaCount": {
           "type": "integer",

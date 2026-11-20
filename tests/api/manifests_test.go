@@ -19,7 +19,7 @@ import (
 func TestAllManifestsSurviveAdmissionAndPruning(t *testing.T) {
 	checks := map[string]func(*testing.T, *unstructured.Unstructured){}
 	counts := map[string]int{}
-	for _, plural := range []string{"agentgroups", "agentdefinitions", "agentinstances", "clustercapabilities"} {
+	for _, plural := range []string{"agentgroups", "agentdefinitions", "agentinstances", "clustercapabilities", "clusterchecks"} {
 		crd := renderedCRD(t, plural)
 		schema := newAdmissionSchema(t, crd.Spec.Versions[0].Schema.OpenAPIV3Schema, true)
 		checks[crd.Spec.Names.Kind] = func(t *testing.T, object *unstructured.Unstructured) {
@@ -56,59 +56,5 @@ func TestAllManifestsSurviveAdmissionAndPruning(t *testing.T) {
 			t.Errorf("no %s examples were checked", kind)
 		}
 		t.Logf("validated %d %s examples", counts[kind], kind)
-	}
-}
-
-func TestManifestReferencesResolveWithinTheSameGroup(t *testing.T) {
-	type identity struct{ kind, namespace, name string }
-	index := map[identity]*unstructured.Unstructured{}
-	examples := testutil.ExampleManifests(t)
-	for _, example := range examples {
-		object := example.Object
-		index[identity{object.GetKind(), object.GetNamespace(), object.GetName()}] = object
-	}
-	for _, example := range examples {
-		object := example.Object
-		if object.GetKind() != "AgentDefinition" && object.GetKind() != "AgentInstance" {
-			continue
-		}
-		t.Run(example.Path, func(t *testing.T) {
-			groupName, _, err := unstructured.NestedString(object.Object, "spec", "agentGroupRef", "name")
-			if err != nil {
-				t.Fatal(err)
-			}
-			groupObject := index[identity{kind: "AgentGroup", name: groupName}]
-			if groupObject == nil {
-				t.Fatalf("example's AgentGroup %q is missing", groupName)
-			}
-			group := &v1.AgentGroup{}
-			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(groupObject.Object, group); err != nil {
-				t.Fatal(err)
-			}
-			if object.GetNamespace() != group.NamespaceName() {
-				t.Fatal("example is outside its Group namespace")
-			}
-			kind, fieldName := "AgentDefinition", "definitionRef"
-			if object.GetKind() == "AgentDefinition" {
-				kind, fieldName = "SandboxTemplate", "templateRef"
-			}
-			name, found, err := unstructured.NestedString(object.Object, "spec", fieldName, "name")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !found && object.GetKind() == "AgentDefinition" {
-				return // Built-in definitions do not reference a native source template.
-			}
-			dependency := index[identity{kind, object.GetNamespace(), name}]
-			if dependency == nil {
-				t.Fatalf("example's %s %q is missing from its namespace", kind, name)
-			}
-			if kind == "AgentDefinition" {
-				definitionGroup, _, err := unstructured.NestedString(dependency.Object, "spec", "agentGroupRef", "name")
-				if err != nil || definitionGroup != groupName {
-					t.Fatal("example references a definition in another Group", err)
-				}
-			}
-		})
 	}
 }

@@ -52,14 +52,7 @@ Anonymous retrieval of the candidate artifacts is checked by the tag workflow af
 
 ### Install upstream agent-sandbox
 
-AgentRally needs agent-sandbox Core and Extensions.
-Install both using the
-[official combined manifest](https://github.com/kubernetes-sigs/agent-sandbox/tree/v1.0.11#installation):
-
-```sh
-kubectl apply --server-side -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.11/sandbox-with-extensions.yaml && kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=180s
-```
-
+Follow the [quick start](../README.md#dependency-agent-sandbox) to install Core and Extensions.
 This creates the `agent-sandbox-system` namespace, four CRDs, RBAC and one controller
 with Extensions enabled.
 AgentRally uses the upstream `agents.x-k8s.io/v1beta1` APIs.
@@ -77,28 +70,8 @@ The readiness probe does not verify upstream controller health.
 
 ### Install AgentRally
 
-Replace `<version>` with the [latest release](https://github.com/chizhang21/agentrally-operator/releases/latest) version, without the leading `v`.
-Use examples from the matching source tag.
-
-```sh
-CHART_VERSION='<version>'
-helm install agentrally-operator oci://ghcr.io/chizhang21/helm/agentrally-operator \
-  --version "$CHART_VERSION" \
-  -n agentrally-system --create-namespace --wait --timeout 5m
-```
-
-Add `-f myvalues.yaml` for custom values.
-
-`--wait --timeout 5m` waits up to five minutes for the release's workloads and
-dependencies to be ready.
-
-The Operator creates `ClusterCapabilities/cluster` automatically.
-
-Snapshot-initialized workspaces additionally need the VolumeSnapshot CRDs, snapshot
-controller and a compatible CSI driver.
-AgentRally reads this API only for instances using snapshot sources; it is not a startup
-dependency.
-See [workspace initialization](usage.md#initialize-from-a-volumesnapshot).
+Install the published chart with the [Helm quick start](../README.md#1-install-the-operator).
+Add `-f myvalues.yaml` for custom settings.
 
 See [chart values](../chart/values.yaml) for available settings.
 Optional backend integration has an [Orchestrator deployment example](../examples/values/orchestrator.yaml)
@@ -155,6 +128,8 @@ This updates the Operator and CRDs together.
 `--reset-then-reuse-values` uses the new chart defaults and preserves previous explicit
 settings, including pull Secrets.
 Pass `-f` or `--set` to change those settings.
+An older values file with `connector.invocationPreview: true` must drop that setting before upgrade. Helm still accepts the previous default of `false`.
+
 Update explicitly pinned `image.tag` or `image.digest` values for the new release, including those under `connector.image`.
 No separate `kubectl apply` of AgentRally CRDs is needed.
 

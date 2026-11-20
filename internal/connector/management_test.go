@@ -105,13 +105,10 @@ func TestSharedManagementContract(t *testing.T) {
 		t.Fatal("management fixture has no capability or rejection contract")
 	}
 	kube := fakeKube()
-	for _, preview := range []bool{false, true} {
-		response := (Executor{Client: kube, InvocationPreview: preview}).Execute(context.Background(), Request{Method: http.MethodGet, Resource: "connectorcapabilities"})
-		var capabilities map[string]any
-		fixture.Capabilities["invocationPreview"] = preview
-		if response.Status != 200 || json.Unmarshal(response.Body, &capabilities) != nil || !reflect.DeepEqual(capabilities, fixture.Capabilities) {
-			t.Fatalf("management capability contract differs from shared fixture (preview=%t): %s", preview, response.Body)
-		}
+	response := (Executor{Client: kube}).Execute(context.Background(), Request{Method: http.MethodGet, Resource: "connectorcapabilities"})
+	var capabilities map[string]any
+	if response.Status != 200 || json.Unmarshal(response.Body, &capabilities) != nil || !reflect.DeepEqual(capabilities, fixture.Capabilities) {
+		t.Fatalf("management capability contract differs from shared fixture: %s", response.Body)
 	}
 	for _, req := range fixture.Unsupported {
 		if got := (Executor{Client: kube}).Execute(context.Background(), req); got.Status != 501 {

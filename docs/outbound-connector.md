@@ -81,8 +81,9 @@ The [shared fixture](../tests/fixtures/connector/management.json) fixes the comp
 
 `scopedNamespaceCreate` is true under the management boundary described below.
 `instanceDiagnostics` is true: instance observations include a safe primary diagnostic.
-Production `invocation`, `exclusiveHandoff` and `processIdentity` remain false.
-Unsupported capabilities return `501 Unsupported`.
+The Connector handles management requests. Application traffic goes to the workload endpoint.
+`invocationPreview`, `invocation`, `exclusiveHandoff` and `processIdentity` are false.
+Requests for exclusive handoff or process-level observation return `501 Unsupported`.
 An application protocol declaration does not override these flags.
 
 ## Management scope
@@ -159,10 +160,19 @@ After a lost response, compare the observed marker, resource identity and origin
 The marker is a correlation aid, not an authorization credential or exactly-once guarantee.
 It establishes no application readiness or business completion.
 
-The Orchestrator controls suspension and resumption by updating the native
-`AgentInstance.spec.operatingMode` field.
-It owns activity tracking and the decision to suspend or resume.
-Success records desired state; it does not confirm that execution has stopped.
+After a successful AgentInstance POST or PUT, save the returned UID and generation.
+Poll `GET agentinstances` by name in the same Group and namespace scope.
+Check that the UID and generation still match the accepted write.
+Only use a condition whose `observedGeneration` matches that generation.
+
+| Requested action | Completion evidence |
+| --- | --- |
+| Create a running Instance or resume it | `Ready=True` and `status.podUID` identifies the running Pod. |
+| Suspend | `Suspended=True` confirms the owned Pod is gone. |
+| Restart or upgrade a running Instance | `Ready=True`, `ConfigurationApplied=True` and a new Pod UID. For an upgrade, also check `status.definition.revision` against the requested revision. |
+
+The Orchestrator owns activity tracking and sets `spec.operatingMode` when it decides to suspend or resume.
+See [Instance lifecycle](usage.md#lifecycle) for the write fields and persistent workspace behavior.
 
 ### Namespace lifecycle boundary
 
@@ -233,7 +243,8 @@ Set only `spec.revision` for an upgrade; use a new `restartToken` for a same-rev
 Both preserve the existing allocation and persistent volumes.
 See [lifecycle results and retry behavior](usage.md#lifecycle).
 Consider suspended or retained instances pinned to older Revisions as well as the current Definition.
-The Operator does not scan references or restart Pods in response to Secret changes.
+The Operator detects a changed Secret version during configuration reconciliation.
+Running Pods keep their original process environment until an explicit restart or upgrade.
 The initial Connector token still comes from the installation workflow.
 
 ConfigMap POST accepts native `data`, `binaryData` and optional `immutable`.
@@ -269,6 +280,8 @@ Group UID, the accepted Definition binding and any verifiable current execution.
 The backend combines its authenticated cluster identity with Group UID and instance ID
 to identify a logical instance.
 Recreating the same name produces a different CR UID.
+An accepted Definition can include an application protocol declaration.
+The observation preserves that revision metadata and reports `invocation.supported: false`.
 
 `diagnostic` contains `stage`, `reason`, safe `message` and the verified source resource's
 `kind`, `name`, `uid` and `resourceVersion`.
@@ -328,8 +341,6 @@ Expire pending requests on disconnect and reject writes while offline.
 Standby replicas pass this check without polling while a readable, unexpired Lease has a holder.
 This allows rolling updates without treating failed election as a healthy standby.
 A disconnected leader fails `/readyz`, while `/healthz` remains healthy and the worker retries.
-A latched invocation-preview failure also fails Connector readiness; management polling continues.
-Restart Connector to reset that failure.
 
 Operator readiness and reconciliation are independent of Connector health.
 
@@ -339,27 +350,3 @@ Repeat the [Helm upgrade](installation.md#upgrade-agentrally) with the same Char
 The replicas then elect a leader and reconnect without an Operator restart.
 
 Connector keeps no durable operation log or separate capability cache.
-
-## Invocation preview
-
-Controlled JSON/SSE invocation is available behind the default-off
-`connector.invocationPreview` flag.
-Enable it only against a compatible backend for controlled integration testing.
-
-The accepted Definition revision must declare `invocationProtocol: HTTPJSONSSEV1`.
-The application implements `GET /ping` and `POST /start`, returning bytes or SSE.
-The Group requires `invocationAccess.mode: ConnectorOnly`, without explicit ingress
-rules or Instance interaction endpoints.
-An enforcing CNI is needed to verify the intended ingress boundary.
-
-The shared fixture and reference-backend tests define the transport examples,
-session identity checks and ordered stream handling.
-Stream termination and HTTP success do not establish application completion.
-Cancellation does not prove that execution has stopped.
-
-Production `invocation` and `exclusiveHandoff` remain false.
-Reference-backend tests do not replace real Orchestrator integration.
-The shared [management](../tests/fixtures/connector/management.json) and
-[invocation](../tests/fixtures/connector/invocation.json) fixtures record capabilities,
-unsupported requests and stream examples.
-Consumers can validate those fixtures without importing the Operator's Go types.

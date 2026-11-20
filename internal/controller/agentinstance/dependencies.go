@@ -5,10 +5,10 @@ import (
 
 	v1 "agentrally/operator/api/v1alpha1"
 	"agentrally/operator/internal/executionconfig"
+	"agentrally/operator/internal/sandbox"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -43,12 +43,8 @@ func instanceDependencyKeys(object client.Object) []string {
 
 func templateDependencyKeys(object client.Object) []string {
 	template := object.(*unstructured.Unstructured)
-	fields, found, err := unstructured.NestedMap(template.Object, "spec", "podTemplate")
+	pod, found, err := sandbox.TemplatePod(template)
 	if err != nil || !found {
-		return nil
-	}
-	pod := &corev1.PodTemplateSpec{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(fields, pod); err != nil {
 		return nil
 	}
 	return podDependencyKeys(pod)
@@ -56,7 +52,7 @@ func templateDependencyKeys(object client.Object) []string {
 
 func podDependencyKeys(pod *corev1.PodTemplateSpec) []string {
 	var keys []string
-	for _, ref := range executionconfig.References(pod) {
+	for _, ref := range executionconfig.PodReferences(pod) {
 		if ref.Kind == "ConfigMap" {
 			keys = append(keys, "ConfigMap/"+ref.Name)
 		}

@@ -35,7 +35,7 @@ func (m *Manager) SelectDefinition(ctx context.Context, definition *v1.AgentDefi
 		}
 	}
 	return &Selection{PoolName: poolName, TemplateName: templateName, group: group, pool: pool,
-		exists: err == nil, source: source, namespace: definition.Namespace, revision: revision, proactive: true}, nil
+		exists: err == nil, source: source, namespace: definition.Namespace, revision: revision}, nil
 }
 
 // ProtectDefinition must follow persistence of the selection. ResourceVersion
@@ -74,23 +74,15 @@ func activePreparation(definition *v1.AgentDefinition, group *v1.AgentGroup) *v1
 	return state
 }
 
-func poolDemand(pool *unstructured.Unstructured, group *v1.AgentGroup, definitions map[string]*v1.AgentDefinition) (int64, bool) {
+func poolDemand(pool *unstructured.Unstructured, group *v1.AgentGroup, definitions map[string]*v1.AgentDefinition) int64 {
 	definition := definitions[pool.GetLabels()[definitionUIDLabel]]
-	proactive := pool.GetAnnotations()[proactiveAnnotation] == "true" || definition != nil && definition.Spec.Prewarming != nil
-	if proactive {
-		state := activePreparation(definition, group)
-		name, err := sandbox.PoolTemplateName(pool)
-		if state == nil || state.PoolName != pool.GetName() || state.TemplateName != name || err != nil ||
-			pool.GetAnnotations()["arally.io/source-template"] != "definition/"+definition.Name {
-			return 0, true
-		}
-		return min(int64(state.RequestedReplicas), int64(group.Spec.Prewarming.Replicas)), true
+	state := activePreparation(definition, group)
+	if state == nil || state.PoolName != pool.GetName() || pool.GetAnnotations()["arally.io/source-template"] != "definition/"+definition.Name {
+		return 0
 	}
-	if pool.GetAnnotations()[existingWorkspaceAnnotation] == "true" || group.DeletionTimestamp != nil {
-		return 0, true
+	name, err := sandbox.PoolTemplateName(pool)
+	if err != nil || state.TemplateName != name {
+		return 0
 	}
-	if group.Spec.Prewarming != nil {
-		return int64(group.Spec.Prewarming.Replicas), true
-	}
-	return 0, false // No new policy: preserve manually managed replica counts.
+	return int64(state.RequestedReplicas)
 }

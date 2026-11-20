@@ -6,11 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -237,78 +235,5 @@ func TestConfigurationRequiresHTTPSIdentityAndCredential(t *testing.T) {
 		if _, err := NewClient(base, Executor{}); err == nil {
 			t.Fatal("invalid credential accepted")
 		}
-	}
-}
-
-func TestInvocationWorkerFailureKeepsManagementRunning(t *testing.T) {
-	var handshakes, polls atomic.Int32
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		switch {
-		case strings.HasSuffix(req.URL.Path, "/requests"):
-			polls.Add(1)
-			w.WriteHeader(http.StatusNoContent)
-		case strings.HasSuffix(req.URL.Path, "/sessions"):
-			var request struct {
-				Nonce string `json:"nonce"`
-			}
-			if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
-				t.Error(err)
-				w.WriteHeader(400)
-				return
-			}
-			handshakes.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]string{"protocol": InvocationProtocol, "nonce": request.Nonce, "connectionEpoch": "reused-epoch"})
-		default:
-			// End the first session so a second handshake must reject epoch reuse.
-			w.WriteHeader(http.StatusConflict)
-		}
-	}))
-	defer server.Close()
-	config := testConfig(t)
-	config.Endpoint, config.InvocationPreview, config.InvocationPeer = server.URL, true, testInvocationPeer
-	connector, err := NewClient(config, Executor{Client: fakeKube()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	connector.http = server.Client()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- connector.Start(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("Connector did not stop after manager cancellation")
-		}
-	})
-	deadline := time.NewTimer(6 * time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for !connector.InvocationFailed() {
-		select {
-		case <-done:
-			t.Fatal("invocation preview failure stopped management")
-		case <-deadline.C:
-			t.Fatal("preview failure was not exposed")
-		case <-tick.C:
-		}
-	}
-	previous := polls.Load()
-	for polls.Load() <= previous {
-		select {
-		case <-done:
-			t.Fatal("management stopped after preview failure")
-		case <-deadline.C:
-			t.Fatal("management did not continue after preview failure")
-		case <-tick.C:
-		}
-	}
-	if !connector.Ready() || handshakes.Load() != 2 || !connector.InvocationFailed() {
-		t.Fatalf("preview failure lost isolation or retried a terminal session: ready=%v handshakes=%d", connector.Ready(), handshakes.Load())
 	}
 }

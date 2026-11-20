@@ -31,7 +31,7 @@ type executionConfiguration struct {
 
 // Preparation owns writes and persists identity before fingerprinting or
 // allocation. Resolution itself only reads and renders configuration.
-func (r *Reconciler) prepareExecutionConfiguration(ctx context.Context, instance *v1.AgentInstance, group *v1.AgentGroup, mode string) (executionConfiguration, error) {
+func (r *Reconciler) prepareExecutionConfiguration(ctx context.Context, instance *v1.AgentInstance, mode string) (executionConfiguration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	config, err := r.resolveExecutionConfiguration(ctx, instance, mode)
@@ -47,11 +47,7 @@ func (r *Reconciler) prepareExecutionConfiguration(ctx context.Context, instance
 	if err := r.retainAllocatedStorage(ctx, instance, &config); err != nil {
 		return executionConfiguration{}, err
 	}
-	config.SnapshotSources, err = r.resolveSnapshotSources(ctx, instance, group, config.VolumeClaimTemplates)
-	if err != nil {
-		return executionConfiguration{}, err
-	}
-	config.Revision, err = executionconfig.Revision(ctx, r.referenceReader(), instance.Namespace, config.Configuration)
+	config.Revision, err = executionconfig.Revision(config.Configuration)
 	return config, err
 }
 

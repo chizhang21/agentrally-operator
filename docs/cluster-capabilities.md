@@ -5,6 +5,39 @@ The Operator creates the report automatically and updates only its status.
 Administrators can add classification overrides to its spec.
 Discovery does not run workloads, mount volumes or probe traffic enforcement.
 
+## Run a check
+
+Use `ClusterCheck` when choosing a RuntimeClass or StorageClass for an Agent.
+Select classes from your cluster in [01-cluster-check.yaml](../examples/01-cluster-check.yaml).
+
+```sh
+kubectl get runtimeclass,storageclass
+kubectl apply -f examples/01-cluster-check.yaml
+kubectl -n agentrally-system get clusterchecks
+kubectl -n agentrally-system describe clustercheck storage-check
+```
+
+| Type | What a successful check demonstrates |
+| --- | --- |
+| `Runtime` | The Operator's Linux image executed under the selected RuntimeClass on the reported node. |
+| `Storage` | A non-root Pod wrote a marker on a new 1 GiB filesystem PVC with ReadWriteOnce access. After the writer was deleted, a second Pod mounted the same PVC read-only and read the marker. Set `runtimeClassName` to test this combination on both Pods. |
+
+Helm authorizes probe creation and deletion in the release namespace.
+To enable another namespace, bind the Chart's `<release>-<release-namespace>-checks`
+ClusterRole there to the Operator ServiceAccount.
+Grant users permission to create ClusterChecks only where they may request disposable compute and storage.
+For a private registry, configure image pull credentials on the probe namespace's default ServiceAccount.
+
+The Operator checks the admitted probe image, command, requested runtime and volume mount before recording success.
+Results stay on the check. Create a new check to run it again.
+After success, failure or the five-minute deadline, the Operator removes its probe Pods and PVC.
+Deleting the check cancels it and Kubernetes garbage-collects its children.
+Choose a class intended for disposable volumes. A statically provisioned class can bind an available PV.
+A StorageClass with a Retain reclaim policy leaves its backing PV for administrator cleanup.
+
+Network discovery and Agent admission continue to use the passive report.
+A check describes one execution on the reported node or one volume and mount configuration.
+
 ## Reading status
 
 ```sh
@@ -136,10 +169,6 @@ Expansion intent, topology, attach requirement, fsGroup policy and CSI volume li
 modes remain native observations; they do not prove health, resize support or storage I/O.
 The report does not publish driver-specific node IDs, binding mode or reclaim policy.
 
-Snapshot APIs are checked only when an Instance explicitly references a VolumeSnapshot.
-Global discovery does not inventory snapshot classes.
-See [workspace initialization](usage.md#initialize-from-a-volumesnapshot).
-
 ## NetworkPolicy recognition
 
 The [network catalog](../internal/capabilities/catalog/network.yaml) records provider
@@ -200,12 +229,13 @@ Catalog rules are embedded and maintained with the project; there is no installa
 
 | Status | Effect |
 | --- | --- |
-| True | Continue with the checked references and available evidence |
+| True | Continue with the checked native references and Group policies |
 | False | Block new, resumed or changed configuration for a missing or incompatible reference |
-| Unknown | Continue while reporting missing, stale or unclassified evidence |
+| Unknown | Continue when a native reference read is inconclusive or Group network evidence is unavailable |
 
 The Operator rejects missing or terminating RuntimeClasses, direct selector conflicts,
 unusable external PVCs and unsupported workspace volume modes.
+Runtime family, image classification and storage driver inventory are informational and do not change this condition.
 The scheduler remains responsible for affinity, tolerations and capacity.
 Pending WaitForFirstConsumer claims are accepted.
 A bound claim can remain usable even if its StorageClass was removed.
@@ -218,14 +248,13 @@ Suspension and deletion remain possible when new desired references are unavaila
 
 Suspend/resume retains an existing PVC.
 A StorageClass's Delete reclaim policy applies after PVC deletion, not Pod suspension.
-Core owns private execution PVCs; the opt-in persistent-workspace preview creates and
-protects a separate platform binding.
+Core owns PVCs created from a workspace template. An externally supplied PVC keeps its own lifecycle.
 See [workspace lifetimes](usage.md#model-and-workspace).
 
 ## Verification
 
-[Development](development.md#real-lifecycle-release-gate) documents isolated runtime,
-Cilium traffic and CSI snapshot tests.
+[Development](development.md#kind-e2e) documents isolated runtime,
+Cilium traffic and persistent-workspace tests.
 Results cover the tested versions and paths only.
 They do not update discovery with probe results.
 The [Kubernetes RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/),

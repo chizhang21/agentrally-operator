@@ -43,9 +43,8 @@ type Response struct {
 }
 
 type Executor struct {
-	Client            dynamic.Interface
-	Metadata          metadata.Interface
-	InvocationPreview bool
+	Client   dynamic.Interface
+	Metadata metadata.Interface
 }
 
 // Execute relays allowed CR operations and exposes read-only management observations.
@@ -81,7 +80,7 @@ func (e Executor) execute(ctx context.Context, req Request) (json.RawMessage, in
 		return nil, 0, err
 	}
 	if req.Resource == "connectorcapabilities" {
-		return mustJSON(managementCapabilities(e.InvocationPreview)), http.StatusOK, nil
+		return mustJSON(managementCapabilities()), http.StatusOK, nil
 	}
 	return e.executeScoped(ctx, req)
 }

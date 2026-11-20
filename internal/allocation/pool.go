@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
-	"time"
 
 	v1 "agentrally/operator/api/v1alpha1"
 	"agentrally/operator/internal/diagnostics"
@@ -29,7 +27,6 @@ type Manager struct {
 	Client client.Client
 	Reader client.Reader
 	Scheme *runtime.Scheme
-	Now    func() time.Time
 }
 
 // Selection identifies an immutable allocation configuration. Only Select produces
@@ -41,7 +38,6 @@ type Selection struct {
 	exists                      bool
 	source, namespace, revision string
 	allocationToken             string
-	proactive                   bool
 }
 
 func (m *Manager) reader() client.Reader {
@@ -54,7 +50,6 @@ func (m *Manager) reader() client.Reader {
 // ManagedLabel identifies AgentRally-generated group-owned allocation resources.
 const ManagedLabel = "arally.io/managed-allocation"
 const lastAllocationAnnotation = "arally.io/last-allocation"
-const proactiveAnnotation = "arally.io/definition-prewarming"
 
 func automaticNames(group *v1.AgentGroup, source, revision string, service bool) (string, string) {
 	key, _ := json.Marshal(struct {
@@ -131,28 +126,19 @@ func (m *Manager) Select(ctx context.Context, w *v1.AgentInstance, config Config
 		}
 	}
 
-	proactive := pool.GetAnnotations()[proactiveAnnotation] == "true"
-	if config.Definition != nil {
-		definition := &v1.AgentDefinition{}
-		if err := m.reader().Get(ctx, client.ObjectKey{Namespace: w.Namespace, Name: config.Definition.Name}, definition); err != nil {
-			return nil, diagnostics.ReferenceError("AgentDefinition", w.Namespace, config.Definition.Name, err)
-		}
-		proactive = proactive || definition.Spec.Prewarming != nil
-	}
 	allocationID := sha256.Sum256([]byte(string(w.UID) + "/" + w.Spec.RestartToken))
 	return &Selection{PoolName: poolName, TemplateName: templateName,
 		group: group, pool: pool, exists: getErr == nil,
 		source: w.Spec.TemplateSource(), namespace: w.Namespace,
-		revision: revision, allocationToken: hex.EncodeToString(allocationID[:]), proactive: proactive}, nil
+		revision: revision, allocationToken: hex.EncodeToString(allocationID[:])}, nil
 }
 
 // Ensure creates group-owned immutable templates and capacity after Claim selection
 // is persisted. External pools stay untouched; declared policy controls managed replicas.
 func (m *Manager) Ensure(ctx context.Context, selection *Selection, config Configuration) error {
-	pool := selection.pool.DeepCopy()
 	group := selection.group
 	templateName := selection.TemplateName
-	if selection.exists && pool.GetLabels()[ManagedLabel] != "true" {
+	if selection.exists && selection.pool.GetLabels()[ManagedLabel] != "true" {
 		template := sandbox.ExtensionObject("SandboxTemplate")
 		if err := m.reader().Get(ctx, client.ObjectKey{Namespace: selection.namespace, Name: templateName}, template); err != nil {
 			return err
@@ -179,45 +165,13 @@ func (m *Manager) Ensure(ctx context.Context, selection *Selection, config Confi
 	if err := m.createAllocationResource(ctx, template, group, selection.allocationToken); err != nil {
 		return err
 	}
-	// Prewarming starts real application processes. It is opt-in, regardless of
-	// restart policy or storage; administrators can scale the native pool explicitly.
+	if selection.exists {
+		return m.protectAllocation(ctx, selection.pool, selection.allocationToken)
+	}
+	pool := selection.pool.DeepCopy()
 	pool.SetLabels(allocationLabels(config))
 	pool.SetAnnotations(map[string]string{"arally.io/source-template": selection.source})
-	if selection.proactive {
-		annotations := pool.GetAnnotations()
-		annotations[proactiveAnnotation] = "true"
-		pool.SetAnnotations(annotations)
-	}
-	if config.Workspace != nil {
-		annotations := pool.GetAnnotations()
-		annotations[existingWorkspaceAnnotation] = "true"
-		pool.SetAnnotations(annotations)
-	}
 	pool.Object["spec"] = map[string]interface{}{"sandboxTemplateRef": map[string]interface{}{"name": templateName}, "replicas": int64(0), "updateStrategy": map[string]interface{}{"type": "Recreate"}}
-	if selection.exists {
-		if selection.proactive && selection.pool.GetAnnotations()[proactiveAnnotation] != "true" {
-			base := selection.pool.DeepCopy()
-			annotations := selection.pool.GetAnnotations()
-			if annotations == nil {
-				annotations = map[string]string{}
-			}
-			annotations[proactiveAnnotation] = "true"
-			selection.pool.SetAnnotations(annotations)
-			if err := m.patchPool(ctx, selection.pool, base); err != nil {
-				return err
-			}
-		}
-		if err := m.protectAllocation(ctx, selection.pool, selection.allocationToken); err != nil {
-			return err
-		}
-		if selection.proactive {
-			return nil
-		}
-		return m.reconcilePoolPolicy(ctx, selection.pool, group, true)
-	}
-	if !selection.proactive && group.Spec.Prewarming != nil && group.Spec.Prewarming.MaxTotalReplicas == nil && config.Workspace == nil {
-		pool.Object["spec"].(map[string]interface{})["replicas"] = int64(group.Spec.Prewarming.Replicas)
-	}
 	return m.createAllocationResource(ctx, pool, group, selection.allocationToken)
 }
 
@@ -232,13 +186,6 @@ func ValidateSnapshot(template *unstructured.Unstructured, group *v1.AgentGroup,
 	}
 	if template.GetAnnotations()["arally.io/source-template"] != source || template.GetAnnotations()["arally.io/configuration-revision"] != revision {
 		return poolDiagnostic("PoolTemplateMismatch", "The pool snapshot was created for another source template or configuration revision")
-	}
-	sources, err := SnapshotSources(template)
-	if err != nil {
-		return err
-	}
-	if !maps.Equal(sources, config.SnapshotSources) {
-		return poolDiagnostic("PoolTemplateMismatch", "The pool snapshot was created from different VolumeSnapshot identities")
 	}
 	wanted, err := configurationSnapshot(config, revision)
 	if err != nil {
@@ -260,13 +207,6 @@ func configurationSnapshot(config Configuration, revision string) (*unstructured
 		return nil, err
 	}
 	template := sandbox.ExtensionObject("SandboxTemplate")
-	if len(config.SnapshotSources) != 0 {
-		data, err := json.Marshal(config.SnapshotSources)
-		if err != nil {
-			return nil, err
-		}
-		template.SetAnnotations(map[string]string{snapshotSourcesAnnotation: string(data)})
-	}
 	template.Object["spec"] = map[string]interface{}{
 		"podTemplate": fields, "service": config.Service,
 		"networkPolicyManagement": "Unmanaged",

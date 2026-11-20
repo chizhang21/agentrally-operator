@@ -47,11 +47,6 @@ func TestClusterCapabilities(t *testing.T) {
 	if os.Getenv("E2E_CNI") == "kindnet" && report.Status.NetworkPolicy.Status != "Unknown" {
 		t.Fatal("kindnet-only evidence became a global negative", report.Status.NetworkPolicy)
 	}
-	for _, capability := range report.Status.Capabilities {
-		if capability.Name == "VolumeSnapshots" {
-			t.Fatal("global snapshot inventory is still published")
-		}
-	}
 
 	rc := &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "e2e-native-runtime", Annotations: map[string]string{
 		"arally.io/runtime-classification": `{"version":"v1","family":"self-described-runc","category":"Container","imageContract":"LinuxOCI"}`,

@@ -1,4 +1,5 @@
 # Management through an Orchestrator. Replace the endpoint and assigned cluster ID.
+# Agents receive application traffic at their own endpoints.
 # Create this Secret in the release namespace before installation; it needs a token key.
 replicaCount: 2
 connector:

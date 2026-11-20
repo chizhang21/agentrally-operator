@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"agentrally/operator/internal/connector"
-	"agentrally/operator/internal/controller"
 
 	"github.com/go-logr/logr"
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -40,9 +39,7 @@ func run() error {
 	flag.StringVar(&config.ID, "connector-id", "", "Stable backend cluster/connector id")
 	flag.StringVar(&config.TokenFile, "connector-token-file", "/var/run/agentrally-connector/token", "Mounted backend credential file")
 	flag.StringVar(&config.CAFile, "connector-ca-file", "", "Optional backend private CA PEM file")
-	flag.BoolVar(&config.InvocationPreview, "connector-invocation-preview", false, "Enable experimental invocation transport")
 	flag.Parse()
-	config.InvocationPeer = controller.InvocationPeer{Namespace: os.Getenv("POD_NAMESPACE"), ReleaseName: os.Getenv("OPERATOR_RELEASE")}
 	ctrl.SetLogger(logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil)))
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
@@ -97,9 +94,6 @@ func addConnector(mgr ctrl.Manager, cfg *rest.Config, connectorConfig connector.
 		case <-mgr.Elected():
 			if !relay.Ready() {
 				return errors.New("connector backend unavailable")
-			}
-			if relay.InvocationFailed() {
-				return errors.New("invocation preview stopped; restart the Connector to re-enable it")
 			}
 		default:
 			// A standby may be ready during rolling updates only while a valid

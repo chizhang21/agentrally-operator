@@ -153,13 +153,13 @@ func TestDeletionGuardUsesCurrentInventory(t *testing.T) {
 
 func TestCapacityFailureDoesNotHidePolicyReadiness(t *testing.T) {
 	group, ns, _, _, _ := testutil.Fixture()
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2, IdleTTLSeconds: 60}
+	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2}
 	pool := sandbox.ExtensionObject("SandboxWarmPool")
 	pool.SetName("managed")
 	pool.SetNamespace(ns.Name)
 	pool.SetLabels(map[string]string{allocation.ManagedLabel: "true"})
 	pool.SetOwnerReferences(ns.OwnerReferences)
-	pool.Object["spec"] = map[string]interface{}{"replicas": int64(0)}
+	pool.Object["spec"] = map[string]interface{}{"replicas": int64(2)}
 	actual, scheme := testutil.Client(t, group, ns, pool)
 	denied := interceptor.NewClient(actual, interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, object client.Object, patch client.Patch, opts ...client.PatchOption) error {
 		if object.GetName() == pool.GetName() {

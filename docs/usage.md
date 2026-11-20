@@ -109,6 +109,9 @@ This leaves egress open.
 Add ingress rules for the Gateway and monitoring where needed.
 NetworkPolicy requires an enforcing CNI.
 Templates delegate network policy to the Group.
+Groups configured with `invocationAccess.mode: ConnectorOnly` restrict ingress to the labelled Connector Pods in the release namespace.
+This policy requires an enforcing CNI. Connector management uses the Kubernetes API.
+
 Pod Security defaults to Restricted.
 
 ### Restrict outbound traffic
@@ -183,7 +186,6 @@ Unpause the Group to allow new allocations.
 This does not suspend allocated agents.
 For Definitions with an explicit prewarming policy, it also drains desired spare capacity
 to zero; upstream work already submitted can finish.
-On-demand pools without a Definition preparation policy keep their configured spare behavior.
 
 Allocated instances can still restart or upgrade in place.
 Retrying an unfinished allocation waits for unpause.
@@ -438,28 +440,6 @@ Its external private PVC and the shared PVC remain independently owned.
 The Kind NFS test covers actual file access, permission rejection and these lifecycle
 behaviors; it does not validate EFS-specific authorization or hostile NFS clients.
 
-### Initialize from a VolumeSnapshot
-
-Set the native PVC `dataSource` (or local `dataSourceRef`) to a ready
-`snapshot.storage.k8s.io/VolumeSnapshot` in the instance namespace.
-AgentRally checks that the snapshot exists, is not terminating, reports `readyToUse: true`,
-and fits within the requested storage capacity when `restoreSize` is reported.
-New allocations include the source UID in configuration identity, so an old warmed
-workspace cannot be reused for a recreated source.
-
-After allocation, suspend/resume, restart and revision updates reuse the private workspace,
-even if its initialization snapshot is deleted or no longer ready.
-Creating a new instance needs a ready source again.
-
-The snapshot CRDs, snapshot controller and a compatible CSI driver must already exist.
-The PVC StorageClass must use a driver that can restore that snapshot.
-Preflight is read-only; CSI performs restoration.
-AgentRally does not create snapshots, copy live workspace data or verify application
-consistency.
-Cross-namespace snapshot sources are unsupported.
-
-Ordinary workspaces require none of these snapshot APIs.
-
 ## Status and diagnostics
 
 ```sh
@@ -555,7 +535,6 @@ Credential values and application content are never metric labels.
 | `RestartRequired` | Referenced dependency values changed; set a new restart token to apply them. The old instance may remain Available. |
 | `AllocationPaused` | The Group has paused new allocations. Unpause it to begin a new request. |
 | `PoolConfigurationUnverified` | An external pool must reference the matching Group-owned AgentRally snapshot. |
-| `SnapshotAPIUnavailable`, `SnapshotNotFound`, `SnapshotNotReady`, `SnapshotCapacityInsufficient` | Snapshot API/CSI prerequisites, source readiness and PVC restore capacity. |
 | `RuntimeClassNotFound`, `RuntimeClassDenied` | The selected RuntimeClass must exist and satisfy the Group allowlist. A nonempty allowlist requires an explicit selection. |
 | `SecurityAccountRequired`, `SecurityPolicyDenied` | Built-in AnyUID requires a separate Baseline Group and a dedicated ServiceAccount. |
 | `ImageDigestRequired` | Pin every regular and init container image to a digest, including native sidecars. |
@@ -605,7 +584,7 @@ kubectl -n agentrally-demo patch agentinstance demo-agent --type=merge \
 Change the token for each restart; repeating it does nothing.
 Definition edits publish a new revision and leave pinned instances running on their old
 version.
-Restart preserves the accepted revision and its invocation protocol declaration.
+Restart preserves the accepted revision.
 Upgrade by setting `spec.revision` to a published revision.
 For example, select the Definition's current revision:
 
@@ -619,13 +598,6 @@ A revision change starts the upgrade without a new restart token.
 Repeating the same revision does not restart the process.
 Rotating referenced environment credentials may report `RestartRequired`; use a new
 restart token to apply their current values.
-
-An optional `AgentDefinition.spec.invocationProtocol: HTTPJSONSSEV1` declares an
-application protocol and becomes part of its immutable revision.
-It does not enable invocation transport.
-Controlled testing additionally requires the default-off [invocation preview](outbound-connector.md#invocation-preview) and a ConnectorOnly Group.
-The [Connector capability query](outbound-connector.md#capability-discovery)
-reports which operations this Operator actually supports.
 
 ConfigurationApplied checks the owned Pod's creation revision; it does not prove
 application hot reload.
@@ -682,18 +654,32 @@ The Operator reconciles those explicit requests without a business lifetime or i
 
 ## Pool allocation
 
-All instances use SandboxWarmPool and SandboxClaim.
-AgentRally selects or creates a matching pool; Extensions allocates an instance and refills
-capacity.
-New managed pools default to zero spares.
+Every AgentInstance allocates through a native SandboxClaim.
+With the default settings, agent-sandbox starts the workload when the Claim arrives.
 
-Configure `AgentGroup.spec.prewarming` for declarative spares and idle retention; omit
-it to preserve manual scaling.
-To prepare capacity before the first instance, also enable
-`AgentDefinition.spec.prewarming` on a safe stateless application with a readiness probe.
-Check the Definition's `Prepared` condition and `status.prewarming` counts separately
-from its publication `Ready` condition.
-See [pool policy](agent-templates.md#allocation-and-policy).
+To keep spares ready before the first request, set the total budget on the AgentGroup and request capacity on each eligible AgentDefinition.
+
+| Resource | Example setting under `spec` | Effect |
+| --- | --- | --- |
+| AgentGroup | `prewarming: {replicas: 3}` | Up to three desired spares across the Group's managed pools |
+| AgentDefinition | `prewarming: {replicas: 2}` | Request two spares for this Definition's current configuration |
+
+A Group budget alone starts no spares. With no Group budget, requests receive no capacity.
+The Group shares a limited budget among requesting Definitions. An existing `maxTotalReplicas` still limits the total if it is lower.
+Manual replica settings belong on external pools. On upgrade, managed pools without matching Definition demand are scaled to zero.
+
+Prewarming starts the actual application with its configured credentials.
+Use a long-running, stateless agent with a readiness probe.
+Private workspaces, direct PVC mounts and service account tokens are ineligible for managed spares.
+An Instance workspace override selects a different configuration and allocates cold.
+
+`Ready` on the Definition means its revision was published.
+`Prepared=True` means the native pool currently reports enough ready spares to satisfy the request.
+`status.prewarming` shows requested, granted and ready counts.
+A matching Instance can claim a spare. Allocation can still be cold when all spares have been claimed.
+
+Scaling a request does not publish a revision. Pausing allocation drains managed spares.
+When the last Definition, Instance or native Claim reference disappears, cleanup reclaims the unused managed pool.
 
 The optional provisioning block selects a pool or changes the allocation budget:
 
@@ -714,8 +700,27 @@ Delete the Instance explicitly when the execution is no longer needed.
 A timeout while still waiting for valid allocation removes the native Claim; change
 restartToken to retry.
 
-External pools must reference the matching AgentRally-generated configuration snapshot; the
-instance continues to select its original source.
+To use an external pool, read `status.provisioning.templateName` from an Instance with the desired configuration.
+Use that name as the pool's `spec.sandboxTemplateRef.name` and select the pool with `warmPoolRef` on subsequent Instances.
+The Operator verifies the Group-owned snapshot, its revision, Pod settings and storage before submitting a Claim.
+A pool using an Instance's existing workspace PVC must declare zero spares.
 AgentRally does not modify the pool.
 Configuration edits do not switch an active allocation.
 See [resource ownership and cleanup](architecture.md#resources-and-ownership).
+
+### Observed timings
+
+Quick-start Demo defaults on single-node Kind/runc (8 CPUs, 31 GiB RAM), with cached images.
+Five samples per operation; private PVCs use local-path storage with a 32 MiB request.
+
+| Operation | Median (s) | Observed range (s) |
+| --- | --- | --- |
+| Cold start, no PVC | 9.0 | 8.9–9.1 |
+| Prewarmed allocation, no PVC | 1.1 | 0.7–1.1 |
+| Cold start, private PVC | 13.5 | 13.1–14.6 |
+| Suspend, private PVC | 2.6 | 2.2–2.9 |
+| Resume, private PVC | 9.0 | 8.7–9.0 |
+
+Startup and resume run from command invocation to observed `Ready=True`.
+Suspension ends at `Suspended=True` with the old Pod removed.
+Prewarmed allocation starts with a ready spare Pod; these measurements exclude model inference.

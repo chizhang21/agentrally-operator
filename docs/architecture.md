@@ -8,7 +8,7 @@ Direct Kubernetes and GitOps use require no backend.
 
 ## Responsibilities
 
-A controller-runtime manager runs four controllers.
+The Operator runs its controllers in one manager.
 The optional outbound Connector runs in a separate Deployment.
 Each Deployment elects its own active replica.
 Controllers reconcile their own root resources through the Kubernetes API.
@@ -19,6 +19,7 @@ Controllers reconcile their own root resources through the Kubernetes API.
 | AgentDefinition | Namespace | Reusable configuration, immutable revisions and optional proactive preparation |
 | AgentInstance | Namespace | Logical identity, accepted revision, workspace, lifecycle intent and HTTP access |
 | ClusterCapabilities | Cluster | Advisory runtime, storage and network configuration evidence |
+| ClusterCheck | Namespace | One-shot execution or persistent-volume checks |
 
 ```mermaid
 flowchart LR
@@ -50,7 +51,7 @@ Publication and allocation use distinct identities:
 | Identity | Includes | Purpose |
 | --- | --- | --- |
 | Published revision | Normalized Definition and source template | Immutable application configuration accepted by Instances |
-| Effective fingerprint | Resolved Pod settings, selected container, reference versions and source/workspace/Definition UIDs | Match generated snapshots, pools and allocations |
+| Effective fingerprint | Resolved Pod settings, selected container, reference versions and workspace/Definition UIDs | Match generated snapshots, pools and allocations |
 
 Secret values are not copied into revisions or fingerprints.
 Reference rotation can change the effective fingerprint without publishing a new application revision.
@@ -86,24 +87,10 @@ Matching Instances can share a pool within a Group, while each assigned Sandbox 
 External pools remain user-managed and must reference a matching Group-owned snapshot.
 Arbitrary unmarked templates cannot establish allocation identity.
 
-Managed pools start with zero spares.
-Group policy can refill Instance-discovered configurations and retain idle capacity for a TTL.
-Definition preparation additionally needs explicit Definition demand and Group authorization.
-The Group grants bounded fair shares and reduces retiring targets before increasing replacements.
-ResourceQuota bounds actual namespace use; desired spare budgets are not instantaneous physical counts.
-
-Proactive Definition preparation currently accepts long-running stateless configurations with readiness probes.
-It rejects PVCs, direct data volumes and Kubernetes ServiceAccount tokens.
-Instance-discovered pools can prepare fresh private PVCs per spare.
-External workspace bindings stay cold.
-A spare runs the real application before assignment, including its configured credentials and startup side effects.
-
-Definition Ready means publication succeeded.
-Prepared means the Group granted the requested capacity and the current native pool reports it ready.
-Neither reserves a warm allocation for a particular caller.
-Dependency rotation retires old targets while allocated references protect their snapshots.
-Allocation pause stops new submissions and drains proactive spare targets; upstream work already submitted can finish.
-See [prewarming policy](agent-templates.md#allocation-and-policy).
+Only an explicit Definition request creates managed spare capacity.
+The Group distributes its budget and scales retiring pools down before assigning capacity to replacements.
+ResourceQuota bounds actual namespace use during upstream creation and cleanup.
+See [pool allocation](usage.md#pool-allocation) for eligibility and status.
 
 ## Resources and ownership
 
@@ -123,7 +110,7 @@ UID checks prevent same-name replacements from being accepted as original resour
 
 Pruning reads current Instance, Definition and native Claim references.
 It uses UID/resource-version preconditions and waits for pool deletion before deleting a snapshot.
-Group deletion bypasses idle retention but still respects active references.
+Group deletion waits for active references to be released.
 Instance deletion and retry of an unfinished allocation request foreground Claim cleanup.
 Definition deletion waits for referencing Instances; Group deletion waits before removing its namespace.
 
@@ -158,7 +145,6 @@ volumeClaimTemplates or transfer PVC ownership.
 External RWX sharing needs application-level concurrency control.
 Optional exclusive reservation Leases coordinate Operator-managed consumers and survive process updates.
 They do not fence nodes or other writers.
-VolumeSnapshot sources initialize private PVCs through CSI; they do not restore process memory or a microVM checkpoint.
 
 Natural completion records the current execution result without deleting resources.
 Users or Orchestrators decide when to suspend, resume or delete an Instance.
@@ -187,7 +173,7 @@ A terminating Pod keeps cleanup pending; the Operator reports stalls rather than
 See [status and diagnostics](usage.md#status-and-diagnostics).
 
 Pod removal intent, transport cancellation and container observations do not prove an unreachable writer has stopped.
-The invocation protocol exposes this uncertainty.
+Connector observations report execution release as unknown.
 
 ## Access and trust
 
@@ -206,10 +192,7 @@ The Operator and Connector use independent leader-election Leases.
 Connector relays scoped Kubernetes management operations and exposes container-level observations.
 Authentication and caller authorization belong to the backend.
 
-Invocation is a default-off preview with pinned execution targets and bounded JSON/SSE transport.
-Production invocation and exclusive handoff remain unadvertised.
-Real backend conformance and combined-load verification are rollout gates.
-See [Connector setup and invocation preview](outbound-connector.md).
+Application clients use the workload endpoint. See [Connector management](outbound-connector.md) for the supported operations.
 
 ## Code organization
 
@@ -221,7 +204,7 @@ See [Connector setup and invocation preview](outbound-connector.md).
 | `internal/definition`, `allocation` | Revision publication and capacity/Claim selection |
 | `internal/sandbox` | Core/Extensions wire adapter, without upstream controller logic |
 | `internal/capabilities` | Passive discovery and classification catalog |
-| `internal/connector` | Optional management and invocation transports |
+| `internal/connector` | Outbound management relay and observations |
 | `internal/diagnostics`, `metrics` | Safe diagnostics, cached state and resource attribution |
 | `examples` | CR configuration references |
 

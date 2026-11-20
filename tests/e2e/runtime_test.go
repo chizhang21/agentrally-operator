@@ -221,11 +221,13 @@ func TestGroupSpareBudget(t *testing.T) {
 	kube, _ := e2eClient(t)
 	ctx := context.Background()
 	group := readyGroup(t, ctx, kube, "spare-budget")
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2, MaxTotalReplicas: ptr.To(int32(2)), IdleTTLSeconds: 60}
+	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2}
 	update(t, ctx, kube, group)
 	var instances []*v1.AgentInstance
 	for _, name := range []string{"first", "second"} {
 		definition, instance := testAgent(group, name, "sleep 3600")
+		definition.Spec.Prewarming = &v1.DefinitionPrewarmingPolicy{Replicas: 2}
+		definition.Spec.Container.ReadinessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"true"}}}}
 		create(t, ctx, kube, definition)
 		create(t, ctx, kube, instance)
 		instances = append(instances, instance)

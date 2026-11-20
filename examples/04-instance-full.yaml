@@ -15,11 +15,12 @@ spec:
   # operatingMode: Suspended
   # Optional: pin a published 64-character definition revision.
   # Omitted selects the latest on first acceptance.
-  # Restarts retain the accepted revision; select revision explicitly to upgrade.
+  # Change revision alone to upgrade this Instance. Its Sandbox and workspace PVC are retained.
   # revision: <published-revision-hash>
   workspace:
     mountPath: /workspace
     readOnly: false
+    # Each Instance gets its own PVC. Deleting the Instance removes that PVC.
     volumeClaimTemplate:
       accessModes: [ReadWriteOnce]
       volumeMode: Filesystem
@@ -27,7 +28,7 @@ spec:
         requests:
           storage: 20Gi
       # storageClassName: your-storage-class
-    # Alternative: remove volumeClaimTemplate and reference an existing PVC.
+    # Alternative: remove volumeClaimTemplate to mount a PVC that survives Instance deletion.
     # existingClaimRef:
     #   name: your-pvc
     # exclusive: true
@@ -41,7 +42,8 @@ spec:
   #     name: shared
   #     namespace: gateway-system
   #     sectionName: https
-  restartToken: initial
+  # Change only to restart the process at the accepted revision, for example after Secret rotation.
+  # restartToken: restart-1
   provisioning:
     claimTimeoutSeconds: 300
     # Optional: select an existing external pool referencing the matching

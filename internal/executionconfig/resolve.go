@@ -4,7 +4,6 @@ package executionconfig
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -36,16 +35,21 @@ func Resolve(ctx context.Context, reader client.Reader, namespace, name string, 
 		return nil, err
 	}
 	index := podconfig.AgentIndex(template.Spec.Containers, revision.Spec.AgentContainer)
-	if err := applyModelProvider(ctx, reader, namespace, revision.Spec.ModelProvider, &template.Spec.Containers[index]); err != nil {
+	if err := applyModelProvider(revision.Spec.ModelProvider, &template.Spec.Containers[index]); err != nil {
 		return nil, err
 	}
-	if err := ValidateNativeReferences(ctx, reader, namespace, template); err != nil {
+	var modelKey *corev1.SecretKeySelector
+	if provider := revision.Spec.ModelProvider; provider != nil {
+		modelKey = &provider.APIKeySecretRef
+	}
+	resolved.References, err = ObserveReferences(ctx, reader, namespace, template, modelKey)
+	if err != nil {
 		return nil, err
 	}
 	return resolved, nil
 }
 
-func applyModelProvider(ctx context.Context, c client.Reader, namespace string, provider *v1.ModelProvider, container *corev1.Container) error {
+func applyModelProvider(provider *v1.ModelProvider, container *corev1.Container) error {
 	if provider != nil {
 		u, err := url.Parse(provider.BaseURL)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
@@ -55,19 +59,6 @@ func applyModelProvider(ctx context.Context, c client.Reader, namespace string, 
 		ref := provider.APIKeySecretRef
 		if ref.Name == "" || ref.Key == "" {
 			return diagnostics.New("InvalidConfiguration", "modelProvider.apiKeySecretRef requires name and key", nil)
-		}
-		secret := &corev1.Secret{}
-		if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, secret); err != nil {
-			return diagnostics.ReferenceError("Secret", namespace, ref.Name, err)
-		}
-		if secret.DeletionTimestamp != nil {
-			return diagnostics.New("DependencyTerminating", fmt.Sprintf("model Secret %s/%s is terminating", namespace, ref.Name), nil)
-		}
-		if _, exists := secret.Data[ref.Key]; !exists {
-			return diagnostics.New("DependencyKeyMissing", fmt.Sprintf("model Secret %s/%s has no key %s", namespace, ref.Name, ref.Key), nil)
-		}
-		if len(secret.Data[ref.Key]) == 0 {
-			return diagnostics.New("InvalidConfiguration", fmt.Sprintf("model Secret %s/%s key %s must be nonempty", namespace, ref.Name, ref.Key), nil)
 		}
 		ref.Optional = ptr.To(false)
 		podconfig.SetEnv(container, corev1.EnvVar{Name: "OPENAI_BASE_URL", Value: provider.BaseURL})

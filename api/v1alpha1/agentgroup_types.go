@@ -33,25 +33,15 @@ type InteractionDefaults struct {
 	HTTPRoute *HTTPRouteDefaults `json:"httpRoute,omitempty"`
 }
 
-// PrewarmingPolicy controls spare capacity for each resolved configuration.
-// Instances discover configurations on demand. Definitions can opt into proactive
-// preparation within this policy's per-pool cap and shared budget.
+// PrewarmingPolicy limits spare capacity requested by Definitions in this Group.
 type PrewarmingPolicy struct {
-	// Replicas is the default spare count, and the per-pool cap for proactive Definitions.
-	// These run real applications and consume compute, storage and credentials.
+	// Replicas caps the total number of managed spares. Zero disables preparation.
 	// +kubebuilder:validation:Minimum=0
 	Replicas int32 `json:"replicas"`
-	// MaxTotalReplicas caps desired managed spares across configurations.
-	// The Group distributes this budget evenly in stable pool-name order.
-	// External pools are excluded; ResourceQuota remains the admission boundary.
+	// Deprecated: retained as an additional upper bound for existing Group budgets.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	MaxTotalReplicas *int32 `json:"maxTotalReplicas,omitempty"`
-	// IdleTTLSeconds retains an unused pool before foreground deletion.
-	// Zero removes unused capacity immediately. Group deletion bypasses this delay.
-	// +kubebuilder:validation:Minimum=0
-	// +optional
-	IdleTTLSeconds int32 `json:"idleTTLSeconds,omitempty"`
 }
 
 // ExecutionPolicy constrains resolved execution Pods independently of capability discovery.
@@ -103,12 +93,11 @@ type AgentGroupSpec struct {
 	// Policy changes apply when Kubernetes admits new resources.
 	// +optional
 	LimitRange *corev1.LimitRangeSpec `json:"limitRange,omitempty"`
-	// AllocationPaused blocks new Sandboxinstances. Submitted allocations, running
+	// AllocationPaused blocks new Sandbox allocations. Submitted allocations, running
 	// executions, suspension and cleanup continue normally.
 	// +optional
 	AllocationPaused bool `json:"allocationPaused,omitempty"`
-	// Prewarming controls only AgentRally-managed pools. Omitted preserves manual
-	// scaling and removes unused pools immediately; external pools are never scaled.
+	// Prewarming caps managed spares requested by Definitions. Omit to disable.
 	// +optional
 	Prewarming *PrewarmingPolicy `json:"prewarming,omitempty"`
 	// ExecutionPolicy supplies administrator constraints for execution Pods.

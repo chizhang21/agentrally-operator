@@ -93,6 +93,7 @@ rules:
   - agentgroups/status
   - agentinstances/status
   - clustercapabilities/status
+  - clusterchecks/status
   verbs:
   - get
   - patch
@@ -114,6 +115,14 @@ rules:
   - clustercapabilities
   verbs:
   - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - arally.io
+  resources:
+  - clusterchecks
+  verbs:
   - get
   - list
   - watch
@@ -210,12 +219,6 @@ rules:
   - get
   - patch
   - update
-- apiGroups:
-  - snapshot.storage.k8s.io
-  resources:
-  - volumesnapshots
-  verbs:
-  - get
 - apiGroups:
   - storage.k8s.io
   resources:

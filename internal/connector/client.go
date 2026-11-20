@@ -14,38 +14,29 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
-
-	"agentrally/operator/internal/controller"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type Config struct {
-	Endpoint          string
-	ID                string
-	TokenFile         string
-	CAFile            string
-	InvocationPreview bool
-	InvocationPeer    controller.InvocationPeer
+	Endpoint  string
+	ID        string
+	TokenFile string
+	CAFile    string
 }
 
-// Client runs management and optional invocation workers on the elected replica.
+// Client runs the management relay on the elected replica.
 type Client struct {
-	config           Config
-	requests         string
-	responses        string
-	invocations      string
-	invocationMu     sync.Mutex
-	invocationCancel context.CancelFunc
-	http             *http.Client
-	executor         Executor
-	ready            atomic.Bool
-	invocationFailed atomic.Bool
-	wait             func(context.Context, time.Duration) bool
+	config    Config
+	requests  string
+	responses string
+	http      *http.Client
+	executor  Executor
+	ready     atomic.Bool
+	wait      func(context.Context, time.Duration) bool
 }
 
 func NewClient(config Config, executor Executor) (*Client, error) {
@@ -55,9 +46,6 @@ func NewClient(config Config, executor Executor) (*Client, error) {
 	}
 	if config.ID == "" || len(validation.IsDNS1123Subdomain(config.ID)) != 0 {
 		return nil, fmt.Errorf("connector id must be a DNS subdomain")
-	}
-	if config.InvocationPreview && (len(validation.IsDNS1123Label(config.InvocationPeer.Namespace)) != 0 || config.InvocationPeer.ReleaseName == "" || len(validation.IsValidLabelValue(config.InvocationPeer.ReleaseName)) != 0) {
-		return nil, fmt.Errorf("invocation preview requires Connector namespace and release identity")
 	}
 	if _, err := loadToken(config.TokenFile); err != nil {
 		return nil, err
@@ -75,11 +63,10 @@ func NewClient(config Config, executor Executor) (*Client, error) {
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
-	executor.InvocationPreview = config.InvocationPreview
 	base.Path = strings.TrimRight(base.Path, "/") + "/internal/connectors/" + config.ID
 	base.RawPath = ""
 	return &Client{
-		config: config, requests: base.String() + "/requests", responses: base.String() + "/responses", invocations: base.String(),
+		config: config, requests: base.String() + "/requests", responses: base.String() + "/responses",
 		http:     &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		executor: executor, wait: waitContext,
 	}, nil
@@ -87,42 +74,22 @@ func NewClient(config Config, executor Executor) (*Client, error) {
 
 func (c *Client) Ready() bool { return c.ready.Load() }
 
-// InvocationFailed is latched until process restart. Management connectivity
-// remains independent; no new preview session can discard anti-replay history.
-func (c *Client) InvocationFailed() bool { return c.invocationFailed.Load() }
-
 func (c *Client) NeedLeaderElection() bool { return true }
 
 func (c *Client) Start(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	if c.config.InvocationPreview {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			if err := c.runInvocations(ctx); err != nil {
-				c.invocationFailed.Store(true)
-				slog.Error("invocation preview stopped; restart the Connector to re-enable it", "reason", err)
-			}
-		}()
-		defer func() {
-			cancel()
-			<-done
-		}()
-	}
-	defer c.setReady(false)
+	defer c.ready.Store(false)
 	defer c.http.CloseIdleConnections()
 	backoff := time.Second
 	for ctx.Err() == nil {
 		req, err := c.poll(ctx)
 		if err != nil {
-			c.setReady(false)
+			c.ready.Store(false)
 			if !c.retry(ctx, &backoff, "poll") {
 				return nil
 			}
 			continue
 		}
-		c.setReady(true)
+		c.ready.Store(true)
 		backoff = time.Second
 		if req == nil {
 			// A misconfigured backend returning immediate 204 must not spin.
@@ -142,13 +109,13 @@ func (c *Client) Start(ctx context.Context) error {
 		// Retry only the response. Never rerun the Kubernetes operation here.
 		for ctx.Err() == nil {
 			if err := c.acknowledge(ctx, data); err != nil {
-				c.setReady(false)
+				c.ready.Store(false)
 				if !c.retry(ctx, &backoff, "response") {
 					return nil
 				}
 				continue
 			}
-			c.setReady(true)
+			c.ready.Store(true)
 			break
 		}
 	}

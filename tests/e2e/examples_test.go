@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -112,6 +113,25 @@ func TestPublishedExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitDeleted(t, ctx, kube, group)
+}
+
+// Follow the external README against its published manifests and image.
+func TestHTTPAgentQuickStart(t *testing.T) {
+	revision := os.Getenv("E2E_HTTP_EXAMPLES_REVISION")
+	if revision == "" {
+		t.Skip("run the public-examples profile to test the pinned external quick start")
+	}
+	kube, kubeconfig := e2eClient(t)
+	base := "https://raw.githubusercontent.com/chizhang21/agentrally-examples/" + revision + "/operator/http-api-agent/"
+	kubectl(t, kubeconfig, "apply", "-f", base+"01-group.yaml")
+	kubectl(t, kubeconfig, "wait", "agentgroup/http-api-agent", "--for=condition=Ready", "--timeout=120s")
+	kubectl(t, kubeconfig, "apply", "-f", base+"04-agent-definition.yaml", "-f", base+"04-agent.yaml")
+	agent := &v1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "http-api-agent", Namespace: "agentrally-http-api-agent"}}
+	readyAgent(t, t.Context(), kube, agent)
+	verifyDemoResponse(t, kubeconfig, agent)
+	kubectl(t, kubeconfig, "delete", "agentinstance", agent.Name, "-n", agent.Namespace, "--timeout=300s")
+	kubectl(t, kubeconfig, "delete", "agentdefinition", "http-api-agent", "-n", agent.Namespace, "--timeout=120s")
+	kubectl(t, kubeconfig, "delete", "agentgroup", "http-api-agent", "--timeout=300s")
 }
 
 func suspendAgent(t *testing.T, kube client.Client, instance *v1.AgentInstance) {

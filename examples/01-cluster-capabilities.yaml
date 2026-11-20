@@ -1,7 +1,6 @@
-# Optional administrator overrides. Replace names with existing native classes.
-# Unmatched mappings do not create capabilities.
-# See docs/cluster-capabilities.md for evidence boundaries.
-# The controller generates status.capabilities; only mappings are user input.
+# Optional administrator overrides for the automatically created cluster report.
+# Replace the names with existing native classes. Mappings only change classification.
+# For a real runtime or storage check, use 01-cluster-check.yaml.
 apiVersion: arally.io/v1alpha1
 kind: ClusterCapabilities
 metadata:

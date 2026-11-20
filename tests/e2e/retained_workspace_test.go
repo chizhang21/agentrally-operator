@@ -4,14 +4,12 @@ package e2e_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	v1 "agentrally/operator/api/v1alpha1"
 	"agentrally/operator/internal/sandbox"
 
 	corev1 "k8s.io/api/core/v1"
-	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,16 +25,6 @@ func TestRetainedWorkspaceUpgrade(t *testing.T) {
 	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2}
 	update(t, ctx, kube, group)
 	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "assistant-state", Namespace: group.Status.Namespace}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("32Mi")}}}}
-	if os.Getenv("E2E_SNAPSHOTS") == "true" {
-		sc := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "retained-hostpath"}, Provisioner: "hostpath.csi.k8s.io"}
-		create(t, ctx, kube, sc)
-		pvc.Spec.StorageClassName = ptr.To(sc.Name)
-		t.Cleanup(func() {
-			if err := kube.Delete(ctx, sc); err != nil {
-				t.Error(err)
-			}
-		})
-	}
 	create(t, ctx, kube, pvc)
 	pvcUID := pvc.UID
 	definition, instance := testAgent(group, "assistant", agentCommand("v1"))

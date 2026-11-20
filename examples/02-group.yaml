@@ -20,17 +20,17 @@ spec:
       - type: Container
         default: {cpu: "2", memory: 4Gi}
         defaultRequest: {cpu: 100m, memory: 128Mi}
+  # Total spare budget across this Group. Only Definitions requesting spares use it.
   prewarming:
     replicas: 0
-    maxTotalReplicas: 4
-    idleTTLSeconds: 300
   executionPolicy:
     requireImageDigest: false
     # A nonempty allowlist requires an explicit selection; there is no fallback.
     # allowedRuntimeClasses: [your-runtime-class]
-  invocationAccess:
-    mode: Disabled
-    # Alternative: ConnectorOnly. Remove explicit ingress and Instance.interaction.
+  # Optional ingress restriction for the Connector Pod identity.
+  # Requires an enforcing CNI, no explicit ingress rules and no Instance interaction endpoint.
+  # invocationAccess:
+  #   mode: ConnectorOnly
   # Optional: uncomment after adapting selectors and addresses for an enforcing CNI.
   # Include the model provider's destination when restricting egress.
   # networkPolicy:

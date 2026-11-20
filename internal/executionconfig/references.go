@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"agentrally/operator/internal/allocation"
 	"agentrally/operator/internal/diagnostics"
 
 	corev1 "k8s.io/api/core/v1"
@@ -11,28 +12,42 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type nativeReferenceValidator struct {
-	ctx       context.Context
-	reader    client.Reader
-	namespace string
-	secrets   map[string]*corev1.Secret
-	configMap map[string]*corev1.ConfigMap
-	errors    map[string]error
-}
-
-// ValidateNativeReferences preflights native Pod references without copying
-// credentials into diagnostics or mutating the user-supplied template.
-func ValidateNativeReferences(ctx context.Context, reader client.Reader, namespace string, template *corev1.PodTemplateSpec) error {
+// ObserveReferences validates every use against one read of each dependency.
+// Only resource versions and optional absence leave this resolution.
+func ObserveReferences(ctx context.Context, reader client.Reader, namespace string, template *corev1.PodTemplateSpec, modelKey *corev1.SecretKeySelector) ([]allocation.ConfigurationReference, error) {
 	if ctx == nil || reader == nil || template == nil || namespace == "" {
-		return diagnostics.New("InvalidConfiguration", "native reference validation requires a namespace and Pod template; correct the deployment configuration", nil)
+		return nil, diagnostics.New("InvalidConfiguration", "native reference validation requires a namespace and Pod template; correct the deployment configuration", nil)
 	}
-	v := &nativeReferenceValidator{ctx: ctx, reader: reader, namespace: namespace, secrets: map[string]*corev1.Secret{}, configMap: map[string]*corev1.ConfigMap{}, errors: map[string]error{}}
-	for _, ref := range podReferences(template) {
-		if err := v.check(ref); err != nil {
-			return err
+	type observation struct {
+		object client.Object
+		err    error
+	}
+	seen := map[string]observation{}
+	var versions []allocation.ConfigurationReference
+	uses := PodReferences(template)
+	if modelKey != nil {
+		uses = append([]podReference{{Kind: "Secret", Name: modelKey.Name, Keys: []string{modelKey.Key}, modelCredential: true}}, uses...)
+	}
+	for _, ref := range uses {
+		if ref.Name == "" {
+			return nil, diagnostics.New("InvalidConfiguration", fmt.Sprintf("%s reference has no name in namespace %s; set its resource name", ref.Kind, namespace), nil)
+		}
+		key := ref.Kind + "/" + ref.Name
+		entry, found := seen[key]
+		if !found {
+			entry.object = &corev1.ConfigMap{}
+			if ref.Kind == "Secret" {
+				entry.object = &corev1.Secret{}
+			}
+			entry.err = reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, entry.object)
+			seen[key] = entry
+			versions = append(versions, allocation.ConfigurationReference{Kind: ref.Kind, Name: ref.Name, ResourceVersion: entry.object.GetResourceVersion(), Missing: apierrors.IsNotFound(entry.err)})
+		}
+		if err := ref.validate(namespace, entry.object, entry.err); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return versions, nil
 }
 
 // podReference preserves the requirements of each use of a Secret or ConfigMap.
@@ -41,9 +56,10 @@ type podReference struct {
 	Kind, Name           string
 	Keys                 []string
 	Optional, BinaryData bool
+	modelCredential      bool
 }
 
-func podReferences(template *corev1.PodTemplateSpec) []podReference {
+func PodReferences(template *corev1.PodTemplateSpec) []podReference {
 	var refs []podReference
 	add := func(kind, name string, keys []string, optional, binaryData bool) {
 		refs = append(refs, podReference{Kind: kind, Name: name, Keys: keys, Optional: optional, BinaryData: binaryData})
@@ -105,68 +121,52 @@ func referenceKeys(items []corev1.KeyToPath) []string {
 	return keys
 }
 
-func (v *nativeReferenceValidator) check(ref podReference) error {
+func (ref podReference) validate(namespace string, object client.Object, readErr error) error {
 	kind, name := ref.Kind, ref.Name
-	if name == "" {
-		return diagnostics.New("InvalidConfiguration", fmt.Sprintf("%s reference has no name in namespace %s; set its resource name", kind, v.namespace), nil)
-	}
 	for _, key := range ref.Keys {
 		if key == "" {
-			return diagnostics.New("InvalidConfiguration", fmt.Sprintf("%s %s/%s reference has no key; set the referenced key", kind, v.namespace, name), nil)
+			return diagnostics.New("InvalidConfiguration", fmt.Sprintf("%s %s/%s reference has no key; set the referenced key", kind, namespace, name), nil)
 		}
-	}
-	cacheKey := kind + "/" + name
-	readErr, seen := v.errors[cacheKey]
-	if !seen {
-		key := client.ObjectKey{Namespace: v.namespace, Name: name}
-		if kind == "Secret" {
-			object := &corev1.Secret{}
-			readErr = v.reader.Get(v.ctx, key, object)
-			v.secrets[name] = object
-		} else {
-			object := &corev1.ConfigMap{}
-			readErr = v.reader.Get(v.ctx, key, object)
-			v.configMap[name] = object
-		}
-		v.errors[cacheKey] = readErr
 	}
 	if readErr != nil {
+		if ref.modelCredential {
+			return diagnostics.ReferenceError(kind, namespace, name, readErr)
+		}
 		if apierrors.IsNotFound(readErr) {
 			if ref.Optional {
 				return nil
 			}
 			return diagnostics.New("DependencyNotFound",
-				fmt.Sprintf("%s %s/%s does not exist; create it in this namespace or correct the reference", kind, v.namespace, name),
-				fmt.Errorf("read %s %s/%s: %w", kind, v.namespace, name, readErr))
+				fmt.Sprintf("%s %s/%s does not exist; create it in this namespace or correct the reference", kind, namespace, name),
+				fmt.Errorf("read %s %s/%s: %w", kind, namespace, name, readErr))
 		}
 		reason := "DependencyReadFailed"
 		action := "check API server connectivity and retry"
 		if apierrors.IsForbidden(readErr) || apierrors.IsUnauthorized(readErr) {
 			reason, action = "DependencyAccessDenied", "grant the operator permission to read this resource"
 		}
-		return diagnostics.New(reason, fmt.Sprintf("cannot read %s %s/%s; %s", kind, v.namespace, name, action), fmt.Errorf("read %s %s/%s: %w", kind, v.namespace, name, readErr))
-	}
-	var object client.Object
-	if kind == "Secret" {
-		object = v.secrets[name]
-	} else {
-		object = v.configMap[name]
+		return diagnostics.New(reason, fmt.Sprintf("cannot read %s %s/%s; %s", kind, namespace, name, action), fmt.Errorf("read %s %s/%s: %w", kind, namespace, name, readErr))
 	}
 	if object.GetDeletionTimestamp() != nil {
-		return diagnostics.New("DependencyTerminating", fmt.Sprintf("%s %s/%s is terminating; wait for deletion and recreate it or select another resource", kind, v.namespace, name), nil)
+		return diagnostics.New("DependencyTerminating", fmt.Sprintf("%s %s/%s is terminating; wait for deletion and recreate it or select another resource", kind, namespace, name), nil)
 	}
 	for _, key := range ref.Keys {
 		present := false
-		if kind == "Secret" {
-			_, present = v.secrets[name].Data[key]
-		} else {
-			_, present = v.configMap[name].Data[key]
+		switch o := object.(type) {
+		case *corev1.Secret:
+			value, ok := o.Data[key]
+			present = ok
+			if ok && ref.modelCredential && len(value) == 0 {
+				return diagnostics.New("InvalidConfiguration", fmt.Sprintf("model Secret %s/%s key %s must be nonempty", namespace, name, key), nil)
+			}
+		case *corev1.ConfigMap:
+			_, present = o.Data[key]
 			if !present && ref.BinaryData {
-				_, present = v.configMap[name].BinaryData[key]
+				_, present = o.BinaryData[key]
 			}
 		}
 		if !present && !ref.Optional {
-			return diagnostics.New("DependencyKeyMissing", fmt.Sprintf("%s %s/%s has no key %s; add the key or correct the reference", kind, v.namespace, name, key), nil)
+			return diagnostics.New("DependencyKeyMissing", fmt.Sprintf("%s %s/%s has no key %s; add the key or correct the reference", kind, namespace, name, key), nil)
 		}
 	}
 	return nil

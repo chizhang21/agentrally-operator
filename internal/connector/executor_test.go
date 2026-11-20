@@ -26,7 +26,6 @@ var definitionGVR = schema.GroupVersionResource{Group: "arally.io", Version: "v1
 
 func fakeKube(objects ...runtime.Object) *dynamicfake.FakeDynamicClient {
 	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		policyResource: "NetworkPolicyList", endpointResource: "EndpointSliceList",
 		groupGVR: "AgentGroupList", definitionGVR: "AgentDefinitionList", workloadGVR: "AgentInstanceList",
 		resourceAPI("persistentvolumeclaims"): "PersistentVolumeClaimList",
 	}, objects...)

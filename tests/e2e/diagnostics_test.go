@@ -17,11 +17,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -195,112 +192,4 @@ func TestNetworkPolicyTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitDeleted(t, ctx, kube, group)
-}
-
-func TestSnapshotWorkspaceRestore(t *testing.T) {
-	if os.Getenv("E2E_SNAPSHOTS") != "true" {
-		t.Skip("enable with E2E_SNAPSHOTS=true make e2e")
-	}
-	kube, kubeconfig := e2eClient(t)
-	ctx := context.Background()
-	sc := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "e2e-hostpath"}, Provisioner: "hostpath.csi.k8s.io"}
-	create(t, ctx, kube, sc)
-	group := readyGroup(t, ctx, kube, "snapshot-probe")
-	sourceDefinition, source := testAgent(group, "source", "printf snapshot-seed > /workspace/marker; sync; sleep 3600")
-	source.Spec.Workspace = &v1.WorkspaceMount{MountPath: "/workspace", VolumeClaimTemplate: &corev1.PersistentVolumeClaimSpec{
-		StorageClassName: &sc.Name, AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-		Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("32Mi")}},
-	}}
-	create(t, ctx, kube, sourceDefinition)
-	create(t, ctx, kube, source)
-	readyAgent(t, ctx, kube, source)
-	if got := execPod(t, kubeconfig, source.Namespace, source.Status.PodName, "cat", "/workspace/marker"); got != "snapshot-seed" {
-		t.Fatal("source data was not written", got)
-	}
-	pvc := allocatedWorkspace(t, ctx, kube, source)
-	source.Spec.OperatingMode = sandbox.Suspended
-	update(t, ctx, kube, source)
-	await(t, "quiesced source workspace", func() (bool, error) {
-		err := kube.Get(ctx, client.ObjectKeyFromObject(source), source)
-		return conditionTrue(source.Status.Conditions, "Suspended", source.Generation), err
-	})
-	snapshot := &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": "snapshot.storage.k8s.io/v1", "kind": "VolumeSnapshot",
-		"metadata": map[string]interface{}{"name": "workspace-seed", "namespace": source.Namespace},
-		"spec":     map[string]interface{}{"volumeSnapshotClassName": "csi-hostpath-snapclass", "source": map[string]interface{}{"persistentVolumeClaimName": pvc.Name}},
-	}}
-	create(t, ctx, kube, snapshot)
-	await(t, "CSI snapshot readyToUse", func() (bool, error) {
-		if err := kube.Get(ctx, client.ObjectKeyFromObject(snapshot), snapshot); err != nil {
-			return false, err
-		}
-		ready, _, err := unstructured.NestedBool(snapshot.Object, "status", "readyToUse")
-		return ready, err
-	})
-	restoredDefinition, restored := testAgent(group, "restored", "test -f /workspace/marker; sleep 3600")
-	restored.Spec.Workspace = source.Spec.Workspace.DeepCopy()
-	restored.Spec.Workspace.VolumeClaimTemplate.DataSource = &corev1.TypedLocalObjectReference{APIGroup: ptr.To("snapshot.storage.k8s.io"), Kind: "VolumeSnapshot", Name: snapshot.GetName()}
-	create(t, ctx, kube, restoredDefinition)
-	create(t, ctx, kube, restored)
-	readyAgent(t, ctx, kube, restored)
-	if got := execPod(t, kubeconfig, restored.Namespace, restored.Status.PodName, "cat", "/workspace/marker"); got != "snapshot-seed" {
-		t.Fatal("restored workspace lost snapshot data", got)
-	}
-	restoredPVC := allocatedWorkspace(t, ctx, kube, restored)
-	if restoredPVC.UID == pvc.UID || restoredPVC.Spec.VolumeName == pvc.Spec.VolumeName {
-		t.Fatal("restore reused the source volume")
-	}
-	// Native CSI registration remains part of storage discovery; snapshot source
-	// validation and this restore test work without global snapshot inventory.
-	report := &v1.ClusterCapabilities{}
-	await(t, "CSI driver registration", func() (bool, error) {
-		if err := kube.Get(ctx, client.ObjectKey{Name: "cluster"}, report); err != nil {
-			return false, err
-		}
-		for _, driver := range report.Status.CSIDriverDetails {
-			if driver.Name == sc.Provisioner && driver.RegisteredNodes > 0 {
-				return true, nil
-			}
-		}
-		return false, nil
-	})
-	sandboxName, podName := restored.Status.SandboxName, restored.Status.PodName
-	restored.Spec.OperatingMode = sandbox.Suspended
-	update(t, ctx, kube, restored)
-	await(t, "suspended restored workspace", func() (bool, error) {
-		err := kube.Get(ctx, client.ObjectKeyFromObject(restored), restored)
-		return conditionTrue(restored.Status.Conditions, "Suspended", restored.Generation), err
-	})
-	if err := kube.Delete(ctx, snapshot); err != nil {
-		t.Fatal(err)
-	}
-	awaitDeleted(t, ctx, kube, snapshot)
-	restored.Spec.OperatingMode = sandbox.Running
-	update(t, ctx, kube, restored)
-	readyAgent(t, ctx, kube, restored)
-	if restored.Status.SandboxName != sandboxName {
-		t.Fatal("snapshot deletion replaced the restored execution")
-	}
-	if current := allocatedWorkspace(t, ctx, kube, restored); current.UID != restoredPVC.UID || current.Spec.VolumeName != restoredPVC.Spec.VolumeName {
-		t.Fatal("resume replaced the restored workspace")
-	}
-	if got := execPod(t, kubeconfig, restored.Namespace, restored.Status.PodName, "cat", "/workspace/marker"); got != "snapshot-seed" {
-		t.Fatal("resume after snapshot deletion lost restored data", got)
-	}
-	t.Logf("Restored execution %s resumed after source deletion; workspace %s retained (previous Pod %s)", sandboxName, restoredPVC.Name, podName)
-	for _, claim := range []*v1.AgentInstance{source, restored} {
-		if err := kube.Delete(ctx, claim); err != nil {
-			t.Fatal(err)
-		}
-		awaitDeleted(t, ctx, kube, claim)
-	}
-	awaitExecutionRemoved(t, ctx, kube, group.Status.Namespace)
-	deleteDefinitions(t, ctx, kube, group)
-	if err := kube.Delete(ctx, group); err != nil {
-		t.Fatal(err)
-	}
-	awaitDeleted(t, ctx, kube, group)
-	if err := kube.Delete(ctx, sc); err != nil {
-		t.Fatal(err)
-	}
 }

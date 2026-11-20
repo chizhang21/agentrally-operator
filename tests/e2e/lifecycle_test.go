@@ -321,14 +321,11 @@ func verifyWarmWorkspaces(t *testing.T, ctx context.Context, kube client.Client,
 	create(t, ctx, kube, seed)
 	ready(seed)
 	pool := sandbox.ExtensionObject("SandboxWarmPool")
-	if err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: seed.Status.Provisioning.PoolName}, pool); err != nil {
-		t.Fatal(err)
-	}
-	if err := kube.Get(ctx, client.ObjectKeyFromObject(group), group); err != nil {
-		t.Fatal(err)
-	}
-	group.Spec.Prewarming = &v1.PrewarmingPolicy{Replicas: 2, IdleTTLSeconds: 300}
-	update(t, ctx, kube, group)
+	pool.SetName("external-warm")
+	pool.SetNamespace(namespace)
+	pool.Object["spec"] = map[string]interface{}{"sandboxTemplateRef": map[string]interface{}{"name": seed.Status.Provisioning.TemplateName}, "replicas": int64(2)}
+	create(t, ctx, kube, pool)
+	spec.Provisioning = &v1.AgentInstanceProvisioning{WarmPoolRef: &v1.WarmPoolReference{Name: pool.GetName()}}
 	warmNames := map[string]bool{}
 	await(t, "two ready spare Sandboxes with their own PVCs", func() (bool, error) {
 		spares := &unstructured.UnstructuredList{}
@@ -399,20 +396,6 @@ func verifyWarmWorkspaces(t *testing.T, ctx context.Context, kube client.Client,
 	if out := execPod(t, kubeconfig, namespace, agents[1].Status.PodName, "sh", "-c", "test ! -e /workspace/private && echo isolated"); out != "isolated" {
 		t.Fatal("workspace contents leaked between allocated agents", out)
 	}
-	t.Log("An external pool can reuse the verified Group snapshot")
-	external := sandbox.ExtensionObject("SandboxWarmPool")
-	external.SetName("external")
-	external.SetNamespace(namespace)
-	external.Object["spec"] = map[string]interface{}{"sandboxTemplateRef": map[string]interface{}{"name": seed.Status.Provisioning.TemplateName}, "replicas": int64(0)}
-	create(t, ctx, kube, external)
-	externalClaim := &v1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "external", Namespace: namespace}, Spec: *spec.DeepCopy()}
-	externalClaim.Spec.Provisioning = &v1.AgentInstanceProvisioning{WarmPoolRef: &v1.WarmPoolReference{Name: "external"}}
-	create(t, ctx, kube, externalClaim)
-	ready(externalClaim)
-	if externalClaim.Status.Provisioning.TemplateName != seed.Status.Provisioning.TemplateName {
-		t.Fatal("external pool did not use the verified snapshot")
-	}
-	t.Log("Warm and external allocations accept custom-template revisions without reallocating")
 	definition := &v1.AgentDefinition{}
 	if err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: spec.DefinitionRef.Name}, definition); err != nil {
 		t.Fatal(err)
@@ -455,7 +438,7 @@ func verifyWarmWorkspaces(t *testing.T, ctx context.Context, kube client.Client,
 		err := kube.Get(ctx, client.ObjectKeyFromObject(definition), definition)
 		return definition.Status.CurrentRevision != previousRevision && conditionTrue(definition.Status.Conditions, "Ready", definition.Generation), err
 	})
-	for _, instance := range []*v1.AgentInstance{agents[0], externalClaim} {
+	for _, instance := range []*v1.AgentInstance{agents[0], seed} {
 		oldSandbox, oldClaim, oldPod, oldPVC := instance.Status.SandboxUID, instance.Status.Provisioning.ClaimUID, instance.Status.PodUID, allocatedWorkspace(t, ctx, kube, instance).UID
 		instance.Spec.Revision = definition.Status.CurrentRevision
 		update(t, ctx, kube, instance)
@@ -477,28 +460,17 @@ func verifyWarmWorkspaces(t *testing.T, ctx context.Context, kube client.Client,
 	if agents[1].Status.Definition.Revision != previousRevision || agents[1].Status.Configuration != nil {
 		t.Fatal("warm update changed a sibling allocation")
 	}
-	if err := kube.Delete(ctx, externalClaim); err != nil {
-		t.Fatal(err)
-	}
-	awaitDeleted(t, ctx, kube, externalClaim)
-	if err := kube.Delete(ctx, external); err != nil {
-		t.Fatal(err)
-	}
-	awaitDeleted(t, ctx, kube, external)
 	for _, claim := range append(agents, seed) {
 		if err := kube.Delete(ctx, claim); err != nil {
 			t.Fatal(err)
 		}
 		awaitDeleted(t, ctx, kube, claim)
 	}
-	await(t, "idle retained capacity", func() (bool, error) {
-		if err := kube.Get(ctx, client.ObjectKeyFromObject(pool), pool); err != nil {
-			return false, err
-		}
-		return pool.GetAnnotations()["arally.io/unused-since"] != "" && pool.GetDeletionTimestamp() == nil, nil
-	})
-	// The caller deletes the Group next: its finalizer must bypass the five-minute
-	// idle retention and wait for real upstream reclamation before removing the namespace.
+
+	if err := kube.Delete(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	awaitDeleted(t, ctx, kube, pool)
 }
 
 func conditionTrue(conditions []metav1.Condition, kind string, generation int64) bool {

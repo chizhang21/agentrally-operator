@@ -88,7 +88,7 @@ Helm 会保留 CRD。
 | --- | --- |
 | 工作区存储 | `AgentInstance.spec.workspace`：`volumeClaimTemplate` 或 `existingClaimRef`。 |
 | HTTP 访问 | `AgentInstance.spec.interaction`，需 Gateway。认证由 Agent 或入口设施提供。 |
-| 预热 | AgentDefinition 和 AgentGroup 的[池配置](docs/agent-templates.md#allocation-and-policy)。 |
+| 预热 | AgentDefinition 和 AgentGroup 的[池配置](docs/usage.md#pool-allocation)。 |
 | 自定义 Pod 布局 | 可选 `SandboxTemplate`，参考 [sandbox-template.yaml](examples/sandbox-template.yaml)。 |
 
 使用[完整 AgentInstance 示例](examples/04-instance-full.yaml)时，需适配存储和 Gateway 配置。
@@ -129,22 +129,7 @@ spec:
 重启保留已接受的版本；设置新的 `spec.revision` 即可升级指定实例。
 挂起、恢复及删除命令见[生命周期](docs/usage.md#lifecycle)。
 
-### 实测耗时
-
-快速开始 Demo 的默认配置，单节点 Kind/runc（8 CPU、31 GiB 内存），镜像已缓存。
-每项采样 5 次；私有 PVC 使用 local-path 存储，申请容量为 32 MiB。
-
-| 操作 | 中位数（秒） | 观测范围（秒） |
-| --- | --- | --- |
-| 冷启动，无 PVC | 9.0 | 8.9–9.1 |
-| 预热分配，无 PVC | 1.1 | 0.7–1.1 |
-| 冷启动，私有 PVC | 13.5 | 13.1–14.6 |
-| 挂起，私有 PVC | 2.6 | 2.2–2.9 |
-| 恢复，私有 PVC | 9.0 | 8.7–9.0 |
-
-启动和恢复统计命令发起到观测到 `Ready=True` 的时间。
-挂起统计到 `Suspended=True` 且旧 Pod 已删除。
-预热分配从备用 Pod 已就绪时开始计时；以上均不包含模型推理。
+[实测耗时](docs/usage.md#observed-timings)列出了冷启动、预热分配、挂起和恢复的测量条件、中位数及范围。
 
 ## AgentInstance 未就绪时
 
@@ -161,8 +146,8 @@ kubectl -n agentrally-http-api-agent describe agentinstance http-api-agent
 | 安装和 Helm 配置 | [安装指南](docs/installation.md) · [Values 示例](examples/values) |
 | Agent 配置和运维 | [使用指南](docs/usage.md) |
 | 资源示例 | [示例](examples) |
-| 模板和预热 | [Agent 模板](docs/agent-templates.md) |
-| 运行时、存储和网络发现 | [集群能力](docs/cluster-capabilities.md) |
+| Agent 模板 | [Agent 模板](docs/agent-templates.md) |
+| 集群能力发现与运行时、存储校验 | [集群能力](docs/cluster-capabilities.md) |
 | 架构 | [架构](docs/architecture.md) |
 | 开发 | [开发指南](docs/development.md) |
 | Orchestrator 集成 | [Values](examples/values/orchestrator.yaml) · [出站 Connector](docs/outbound-connector.md) |

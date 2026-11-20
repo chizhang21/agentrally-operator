@@ -25,6 +25,9 @@ package controller
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch,namespace=system
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;patch;delete
 
+// +kubebuilder:rbac:groups=arally.io,resources=clusterchecks,verbs=get;list;watch
+// +kubebuilder:rbac:groups=arally.io,resources=clusterchecks/status,verbs=get;update;patch
+
 // Capability discovery only reads native resources. It creates the default report
 // when absent, preserving spec/metadata on existing reports.
 // +kubebuilder:rbac:groups=arally.io,resources=clustercapabilities,verbs=get;list;watch;create
@@ -35,11 +38,10 @@ package controller
 // +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=cilium.io,resources=ciliumnodeconfigs,verbs=list
 
-// Pods are observed only; Core retains all Pod lifecycle writes.
+// Core owns execution Pods. Probe writes are granted by a namespaced binding.
 // +kubebuilder:rbac:groups=core,resources=pods,verbs=get
 // ServiceAccounts are administrator-managed; the Operator only verifies references.
 // +kubebuilder:rbac:groups=core,resources=serviceaccounts,verbs=get
-// +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshots,verbs=get
 // Allocation and managed pool setup use upstream CRs; Pod/refill lifecycle stays upstream.
 // +kubebuilder:rbac:groups=extensions.agents.x-k8s.io,resources=sandboxclaims,verbs=get;list;create;patch;delete
 // +kubebuilder:rbac:groups=extensions.agents.x-k8s.io,resources=sandboxwarmpools,verbs=get;list;create;patch;delete

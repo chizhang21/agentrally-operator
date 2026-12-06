@@ -3,7 +3,7 @@ module agentrally/operator
 go 1.27.4
 
 require (
-	github.com/chizhang21/kubecan v0.0.1-rc.2
+	github.com/chizhang21/kubecan v0.0.1-rc.3
 	github.com/go-logr/logr v1.4.4
 	github.com/prometheus/client_golang v1.24.0
 	golang.org/x/net v0.60.0

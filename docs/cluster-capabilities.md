@@ -1,6 +1,6 @@
 # Cluster capabilities
 
-AgentRally embeds [kubecan preflight](https://github.com/chizhang21/kubecan/tree/v0.0.1-rc.2/pkg/preflight) for live checks of a proposed PodSpec.
+AgentRally embeds [kubecan preflight](https://github.com/chizhang21/kubecan/tree/v0.0.1-rc.3/pkg/preflight) for live checks of a proposed PodSpec.
 It reads the selected RuntimeClass and directly referenced PVCs by name.
 A confirmed conflict can block allocation or an update.
 An inconclusive read is not a confirmed conflict.
@@ -26,16 +26,16 @@ Provider configuration does not verify packet filtering; see [native outbound po
 
 ## Optional inventory and probes
 
-Install the [kubecan release](https://github.com/chizhang21/kubecan/releases/tag/v0.0.1-rc.2) separately when inventory or execution evidence is needed:
+Install the [kubecan release](https://github.com/chizhang21/kubecan/releases/tag/v0.0.1-rc.3) separately when inventory or execution evidence is needed:
 
 ```sh
 helm upgrade --install kubecan oci://ghcr.io/chizhang21/charts/kubecan \
-  --version 0.0.1-rc.2 -n kubecan-system --create-namespace
+  --version 0.0.1-rc.3 -n kubecan-system --create-namespace
 kubectl get capabilitydiscoveries.kubecan.io cluster -o yaml
 ```
 
 `CapabilityDiscovery/cluster` is a summary.
-Read its referenced pages for full inventory; see [kubecan's discovery reader](https://github.com/chizhang21/kubecan/blob/v0.0.1-rc.2/README.md#reading-a-discovery-result).
+Read its referenced pages for full inventory; see [kubecan's discovery reader](https://github.com/chizhang21/kubecan/blob/v0.0.1-rc.3/README.md#reading-a-discovery-result).
 
 Edit [the example checks](../examples/01-cluster-check.yaml) to select installed classes before submitting them:
 

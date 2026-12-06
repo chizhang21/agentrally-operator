@@ -25,8 +25,6 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&AgentDefinition{}, &AgentDefinitionList{},
 		&AgentGroup{}, &AgentGroupList{},
 		&AgentInstance{}, &AgentInstanceList{},
-		&ClusterCheck{}, &ClusterCheckList{},
-		&ClusterCapabilities{}, &ClusterCapabilitiesList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

@@ -41,7 +41,7 @@ func managementCapabilities() capabilityDocument {
 		InstanceDiagnostics:   true,
 		MaxMessageBytes:       MaxMessageBytes, MaxListLimit: 500,
 		Resources: map[string][]string{
-			"agentgroups": crud, "agentdefinitions": crud, "agentinstances": crud, "clustercapabilities": get,
+			"agentgroups": crud, "agentdefinitions": crud, "agentinstances": crud, "capabilitydiscoveries": get,
 			"namespaces": get, "instanceobservations": get,
 			"persistentvolumeclaims": get, "secrets": {http.MethodGet, http.MethodPost, http.MethodDelete},
 			"configmaps": {http.MethodGet, http.MethodPost, http.MethodDelete},

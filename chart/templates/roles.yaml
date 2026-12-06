@@ -13,7 +13,6 @@ rules:
   - ""
   resources:
   - configmaps
-  - nodes
   - persistentvolumeclaims
   verbs:
   - get
@@ -64,9 +63,7 @@ rules:
   resources:
   - daemonsets
   verbs:
-  - get
   - list
-  - watch
 - apiGroups:
   - arally.io
   resources:
@@ -92,8 +89,6 @@ rules:
   - agentdefinitions/status
   - agentgroups/status
   - agentinstances/status
-  - clustercapabilities/status
-  - clusterchecks/status
   verbs:
   - get
   - patch
@@ -108,23 +103,6 @@ rules:
   - list
   - patch
   - update
-  - watch
-- apiGroups:
-  - arally.io
-  resources:
-  - clustercapabilities
-  verbs:
-  - create
-  - get
-  - list
-  - watch
-- apiGroups:
-  - arally.io
-  resources:
-  - clusterchecks
-  verbs:
-  - get
-  - list
   - watch
 - apiGroups:
   - cilium.io
@@ -207,8 +185,6 @@ rules:
   - runtimeclasses
   verbs:
   - get
-  - list
-  - watch
 - apiGroups:
   - route.openshift.io
   resources:
@@ -219,16 +195,6 @@ rules:
   - get
   - patch
   - update
-- apiGroups:
-  - storage.k8s.io
-  resources:
-  - csidrivers
-  - csinodes
-  - storageclasses
-  verbs:
-  - get
-  - list
-  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

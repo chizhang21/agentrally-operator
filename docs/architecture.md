@@ -18,8 +18,6 @@ Controllers reconcile their own root resources through the Kubernetes API.
 | AgentGroup | Cluster | Dedicated namespace, security/resource policies and shared spare-capacity budget |
 | AgentDefinition | Namespace | Reusable configuration, immutable revisions and optional proactive preparation |
 | AgentInstance | Namespace | Logical identity, accepted revision, workspace, lifecycle intent and HTTP access |
-| ClusterCapabilities | Cluster | Advisory runtime, storage and network configuration evidence |
-| ClusterCheck | Namespace | One-shot execution or persistent-volume checks |
 
 ```mermaid
 flowchart LR
@@ -182,8 +180,9 @@ Application traffic has separate routing and authentication.
 Optional HTTP access uses a UID-bound Service and an accepted route.
 NetworkPolicy configuration requires a suitable CNI; policies are additive.
 
-ClusterCapabilities observes runtime/storage/network configuration and freshness.
-It does not attest execution, storage I/O or filtering.
+Kubecan supplies optional runtime and storage inventory and on-demand probes.
+AgentRally uses kubecan’s Go preflight validator directly, without querying a discovery report.
+A clean preflight does not attest execution, storage I/O or filtering.
 See [capability evidence](cluster-capabilities.md).
 
 The optional Connector uses a separate image, Deployment and ServiceAccount.
@@ -203,7 +202,7 @@ Application clients use the workload endpoint. See [Connector management](outbou
 | `internal/executionconfig`, `podconfig` | Shared creation-input resolution and comparisons with native defaults/admission |
 | `internal/definition`, `allocation` | Revision publication and capacity/Claim selection |
 | `internal/sandbox` | Core/Extensions wire adapter, without upstream controller logic |
-| `internal/capabilities` | Passive discovery and classification catalog |
+| `internal/capabilities` | NetworkPolicy provider configuration evidence |
 | `internal/connector` | Outbound management relay and observations |
 | `internal/diagnostics`, `metrics` | Safe diagnostics, cached state and resource attribution |
 | `examples` | CR configuration references |

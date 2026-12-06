@@ -173,13 +173,10 @@ func TestNetworkPolicyTraffic(t *testing.T) {
 	update(t, ctx, kube, group)
 	t.Log("Allow: the updated Group policy permits the same application path")
 	probe("probe-ok", 3)
-	report := &v1.ClusterCapabilities{}
-	if err := kube.Get(ctx, client.ObjectKey{Name: "cluster"}, report); err != nil {
-		t.Fatal(err)
-	}
-	if report.Status.NetworkPolicy == nil || report.Status.NetworkPolicy.Status != "Supported" || report.Status.NetworkPolicy.EnforcementVerified {
-		t.Fatal("passive report did not preserve the configuration/probe boundary", report.Status.NetworkPolicy)
-	}
+	await(t, "Group reports configured policy provider", func() (bool, error) {
+		err := kube.Get(ctx, client.ObjectKeyFromObject(group), group)
+		return conditionTrue(group.Status.Conditions, "NetworkPolicySupported", group.Generation), err
+	})
 	for _, claim := range []*v1.AgentInstance{server, caller} {
 		if err := kube.Delete(ctx, claim); err != nil {
 			t.Fatal(err)

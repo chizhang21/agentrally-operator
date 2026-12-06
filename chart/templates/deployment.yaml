@@ -65,8 +65,6 @@ spec:
               path: /readyz
               port: health
           env:
-            - name: CLUSTER_CHECK_IMAGE
-              value: {{ include "agentrally-operator.image" . | quote }}
             - name: OPERATOR_RELEASE
               valueFrom:
                 fieldRef:

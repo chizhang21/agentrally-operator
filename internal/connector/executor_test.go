@@ -31,6 +31,18 @@ func fakeKube(objects ...runtime.Object) *dynamicfake.FakeDynamicClient {
 	}, objects...)
 }
 
+func TestConnectorReadsNativeKubecanDiscovery(t *testing.T) {
+	discovery := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "kubecan.io/v1alpha1", "kind": "CapabilityDiscovery", "metadata": map[string]interface{}{"name": "cluster"},
+		"status": map[string]interface{}{"facts": map[string]interface{}{"test": "from-kubecan"}},
+	}}
+	kube := fakeKube(discovery)
+	response := (Executor{Client: kube}).Execute(t.Context(), Request{Method: "GET", Resource: "capabilitydiscoveries", Name: "cluster"})
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), "from-kubecan") {
+		t.Fatalf("expected native summary, got %+v", response)
+	}
+}
+
 func TestDisallowedRequestsNeverReachKubernetes(t *testing.T) {
 	for _, req := range []Request{
 		{Method: "GET", Resource: "secrets", Namespace: "demo"},
@@ -46,8 +58,10 @@ func TestDisallowedRequestsNeverReachKubernetes(t *testing.T) {
 		{Method: "GET", Resource: "agentgroups", Limit: 501},
 		{Method: "GET", Resource: "agentgroups", Name: "demo", Continue: "token"},
 		{Method: "GET", Resource: "agentgroups", Body: json.RawMessage(`{}`)},
-		{Method: "POST", Resource: "clustercapabilities"},
-		{Method: "DELETE", Resource: "clustercapabilities", Name: "cluster"},
+		{Method: "POST", Resource: "capabilitydiscoveries"},
+		{Method: "GET", Resource: "capabilitydiscoveries", Name: "cluster", Scope: &RequestScope{GroupName: "demo"}},
+		{Method: "GET", Resource: "capabilitychecks"},
+		{Method: "DELETE", Resource: "capabilitydiscoveries", Name: "cluster"},
 		{Method: "POST", Resource: "agentgroups", Body: json.RawMessage(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"demo"}}`)},
 		{Method: "POST", Resource: "agentgroups", Body: json.RawMessage(`{"apiVersion":"arally.io/v1alpha1","kind":"AgentGroup","metadata":{"generateName":"demo-"}}`)},
 		{Method: "POST", Resource: "agentinstances", Namespace: "demo", Body: json.RawMessage(`{"apiVersion":"arally.io/v1alpha1","kind":"AgentInstance","metadata":{"name":"agent","namespace":"other"}}`)},

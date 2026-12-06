@@ -112,7 +112,7 @@ func (e Executor) executeScoped(ctx context.Context, req Request) (json.RawMessa
 	if err != nil {
 		return nil, 0, err
 	}
-	if req.Resource == "clustercapabilities" {
+	if req.Resource == "capabilitydiscoveries" {
 		if req.Scope != nil {
 			return nil, 0, protocolError(http.StatusBadRequest, "BadRequest", "cluster discovery does not accept Group scope")
 		}

@@ -30,16 +30,16 @@ func TestNetworkCatalogFlagsAndControllerPresence(t *testing.T) {
 			}
 			ds.Spec.Template.Spec.Containers[0].Args = append(ds.Spec.Template.Spec.Containers[0].Args, tc.args...)
 			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cilium-config", Namespace: ds.Namespace}}
-			s := Discover(context.Background(), testClient(t, ds, cm))
-			want := tc.want
-			if want == "Unsupported" {
-				want = "Unknown"
+			s := observedProviders(t, context.Background(), testClient(t, ds, cm))
+			want := metav1.ConditionUnknown
+			if tc.want == "Supported" {
+				want = metav1.ConditionTrue
 			}
-			if s.NetworkPolicy.Status != want || s.NetworkPolicy.EnforcementVerified {
-				t.Fatalf("configuration evidence: %+v", s.NetworkPolicy)
+			if s.condition(1).Status != want {
+				t.Fatalf("configuration evidence: %+v", s)
 			}
-			if len(s.NetworkPolicy.Providers) != 1 || s.NetworkPolicy.Providers[0].Status != tc.want {
-				t.Fatalf("provider-scoped result lost: %+v", s.NetworkPolicy.Providers)
+			if len(s) != 1 || s[0].Status != tc.want {
+				t.Fatalf("provider-scoped result lost: %+v", s)
 			}
 		})
 	}

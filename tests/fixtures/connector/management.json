@@ -28,7 +28,7 @@
         "PUT",
         "DELETE"
       ],
-      "clustercapabilities": [
+      "capabilitydiscoveries": [
         "GET"
       ],
       "namespaces": [

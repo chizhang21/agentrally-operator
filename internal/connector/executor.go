@@ -161,10 +161,10 @@ func validateRequest(req Request) (string, error) {
 		if req.Method != http.MethodGet && req.Method != http.MethodPost && req.Method != http.MethodDelete {
 			return "", protocolError(http.StatusForbidden, "Forbidden", "ConfigMaps only support creation, guarded deletion and metadata reads")
 		}
-	case "clustercapabilities":
-		kind = "ClusterCapabilities"
+	case "capabilitydiscoveries":
+		kind = "CapabilityDiscovery"
 		if req.Method != http.MethodGet {
-			return "", apierrors.NewForbidden(schema.GroupResource{Group: "arally.io", Resource: req.Resource}, req.Name, fmt.Errorf("capabilities are read only"))
+			return "", apierrors.NewForbidden(schema.GroupResource{Group: "kubecan.io", Resource: req.Resource}, req.Name, fmt.Errorf("capabilities are read only"))
 		}
 	default:
 		return "", protocolError(http.StatusBadRequest, "BadRequest", "unsupported resource")
@@ -233,6 +233,9 @@ func requestObject(req Request, kind string) (*unstructured.Unstructured, error)
 }
 
 func resourceAPI(name string) schema.GroupVersionResource {
+	if name == "capabilitydiscoveries" {
+		return schema.GroupVersionResource{Group: "kubecan.io", Version: "v1alpha1", Resource: name}
+	}
 	if name == "secrets" || name == "configmaps" || name == "persistentvolumeclaims" {
 		return schema.GroupVersionResource{Version: "v1", Resource: name}
 	}

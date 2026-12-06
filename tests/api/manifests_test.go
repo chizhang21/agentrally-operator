@@ -19,7 +19,7 @@ import (
 func TestAllManifestsSurviveAdmissionAndPruning(t *testing.T) {
 	checks := map[string]func(*testing.T, *unstructured.Unstructured){}
 	counts := map[string]int{}
-	for _, plural := range []string{"agentgroups", "agentdefinitions", "agentinstances", "clustercapabilities", "clusterchecks"} {
+	for _, plural := range []string{"agentgroups", "agentdefinitions", "agentinstances"} {
 		crd := renderedCRD(t, plural)
 		schema := newAdmissionSchema(t, crd.Spec.Versions[0].Schema.OpenAPIV3Schema, true)
 		checks[crd.Spec.Names.Kind] = func(t *testing.T, object *unstructured.Unstructured) {

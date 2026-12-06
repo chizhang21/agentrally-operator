@@ -11,8 +11,6 @@ import (
 	"agentrally/operator/internal/controller/agentdefinition"
 	"agentrally/operator/internal/controller/agentgroup"
 	"agentrally/operator/internal/controller/agentinstance"
-	"agentrally/operator/internal/controller/clustercapabilities"
-	"agentrally/operator/internal/controller/clustercheck"
 	"agentrally/operator/internal/metrics"
 	"agentrally/operator/internal/sandbox"
 
@@ -22,7 +20,6 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -41,13 +38,6 @@ func init() {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--cluster-check" {
-		if err := clustercheck.RunProbe(os.Args[2:]); err != nil {
-			slog.Error("probe failed", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
 	if err := run(); err != nil {
 		ctrl.Log.Error(err, "unable to run Operator")
 		os.Exit(1)
@@ -85,12 +75,6 @@ func run() error {
 	if err := (&agentinstance.Reconciler{}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	if err := (&clustercapabilities.Reconciler{}).SetupWithManager(mgr); err != nil {
-		return err
-	}
-	if err := clustercheck.SetupWithManager(mgr, os.Getenv("CLUSTER_CHECK_IMAGE")); err != nil {
-		return err
-	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}
@@ -103,9 +87,6 @@ func run() error {
 func managerOptions(probeAddr, metricsAddr, electionNamespace string, leaderElection bool) ctrl.Options {
 	return ctrl.Options{
 		Scheme: scheme,
-		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			&corev1.Node{}: {Transform: trimNodeCache},
-		}},
 		Client: client.Options{Cache: &client.CacheOptions{
 			DisableFor:   []client.Object{&corev1.Secret{}},
 			Unstructured: true,
@@ -118,11 +99,4 @@ func managerOptions(probeAddr, metricsAddr, electionNamespace string, leaderElec
 		LeaderElectionID:              "agentrally-operator.arally.io",
 		LeaderElectionReleaseOnCancel: true,
 	}
-}
-
-func trimNodeCache(object interface{}) (interface{}, error) {
-	node := object.(*corev1.Node).DeepCopy()
-	node.Status.Images = nil
-	node.ManagedFields = nil
-	return node, nil
 }

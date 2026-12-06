@@ -1,20 +1,20 @@
 # Optional one-shot probes. Agent deployment does not depend on these checks.
-# Use the Operator release namespace and replace the class names with installed ones.
+# Use the kubecan release namespace and replace the class names with installed ones.
 # The storage probe writes and remounts a disposable 1 GiB PVC.
-apiVersion: arally.io/v1alpha1
-kind: ClusterCheck
+apiVersion: kubecan.io/v1alpha1
+kind: CapabilityCheck
 metadata:
   name: runtime-check
-  namespace: agentrally-system
+  namespace: kubecan-system
 spec:
   type: Runtime
   runtimeClassName: kata
 ---
-apiVersion: arally.io/v1alpha1
-kind: ClusterCheck
+apiVersion: kubecan.io/v1alpha1
+kind: CapabilityCheck
 metadata:
   name: storage-check
-  namespace: agentrally-system
+  namespace: kubecan-system
 spec:
   type: Storage
   storageClassName: standard

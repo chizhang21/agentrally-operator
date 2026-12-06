@@ -142,9 +142,7 @@ func TestRuntimeSelectionAndFailures(t *testing.T) {
 	create(t, ctx, kube, instance)
 	waitInstanceReason(t, kube, instance, "RuntimeClassNotFound")
 	assertNoAllocation(t, kube, instance)
-	usable := &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "opaque-runc", Annotations: map[string]string{
-		"arally.io/runtime-classification": `{"version":"v1","family":"test-runc","category":"Unknown","imageContract":"LinuxOCI"}`,
-	}}, Handler: "runc"}
+	usable := &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "opaque-runc"}, Handler: "runc"}
 	broken := &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "unavailable-handler"}, Handler: "agentrally-uninstalled"}
 	outside := &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "outside-policy"}, Handler: "runc"}
 	for _, class := range []*nodev1.RuntimeClass{usable, broken, outside} {
@@ -159,19 +157,7 @@ func TestRuntimeSelectionAndFailures(t *testing.T) {
 	waitInstanceReason(t, kube, instance, "RuntimeClassDenied")
 	assertNoAllocation(t, kube, instance)
 
-	t.Log("Unknown isolation classification does not block an allowed, working handler")
-	report := &v1.ClusterCapabilities{}
-	await(t, "Unknown runtime classification observed", func() (bool, error) {
-		if err := kube.Get(ctx, client.ObjectKey{Name: "cluster"}, report); err != nil {
-			return false, err
-		}
-		for _, observed := range report.Status.Runtimes {
-			if observed.Name == usable.Name {
-				return observed.Category == "Unknown" && observed.Status == "Unknown", nil
-			}
-		}
-		return false, nil
-	})
+	t.Log("An allowed custom runtime works without a discovery report")
 	definition, instance = testAgent(group, "selected-runtime", "sleep 3600")
 	definition.Spec.Container.RuntimeClassName = &usable.Name
 	create(t, ctx, kube, definition)

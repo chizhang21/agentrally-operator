@@ -148,7 +148,7 @@ Check Conditions and Events against the [diagnostics guide](docs/usage.md#readin
 | Agent configuration and operations | [Usage](docs/usage.md) |
 | Resource examples | [Examples](examples) |
 | Agent templates | [Agent templates](docs/agent-templates.md) |
-| Cluster discovery and runtime/storage checks | [Cluster capabilities](docs/cluster-capabilities.md) |
+| Optional kubecan discovery and runtime/storage checks | [Cluster capabilities](docs/cluster-capabilities.md) |
 | Architecture | [Architecture](docs/architecture.md) |
 | Development | [Development](docs/development.md) |
 | Orchestrator integration | [Values](examples/values/orchestrator.yaml) · [Connector protocol](docs/outbound-connector.md) |

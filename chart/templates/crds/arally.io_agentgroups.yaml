@@ -867,6 +867,11 @@ spec:
                 x-kubernetes-list-type: map
               namespace:
                 type: string
+              networkPolicyObservedAt:
+                description: NetworkPolicyObservedAt is the time of the last provider
+                  configuration check, not a traffic probe.
+                format: date-time
+                type: string
               observedGeneration:
                 format: int64
                 type: integer

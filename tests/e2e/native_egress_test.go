@@ -177,13 +177,6 @@ func TestNativeEgressTraffic(t *testing.T) {
 	if agent.Status.PodUID != originalPod {
 		t.Fatal("policy changes restarted the Agent")
 	}
-	report := &v1.ClusterCapabilities{}
-	if err := kube.Get(ctx, client.ObjectKey{Name: "cluster"}, report); err != nil {
-		t.Fatal(err)
-	}
-	if report.Status.NetworkPolicy == nil || report.Status.NetworkPolicy.EnforcementVerified {
-		t.Fatal("traffic test changed passive discovery into enforcement evidence")
-	}
 	if condition := meta.FindStatusCondition(group.Status.Conditions, "IngressEnforcementVerified"); condition != nil && condition.Status == metav1.ConditionTrue {
 		t.Fatal("configuration claimed ingress enforcement")
 	}

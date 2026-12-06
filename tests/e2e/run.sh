@@ -14,7 +14,7 @@ explicit_test=${E2E_TEST:+true}
 node=$KIND_NODE_BASELINE
 upstream_version=$SANDBOX_VERSION
 upstream_sha=$SANDBOX_SHA256
-required='TestClusterChecks TestPublishedExamples TestHTTPAgentQuickStart TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestOperatorLifecycle TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestConnectorManagement'
+required='TestPublishedExamples TestHTTPAgentQuickStart TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestOperatorLifecycle TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestConnectorManagement'
 case "$E2E_PROFILE" in
   baseline) ;;
   public-examples)
@@ -105,7 +105,7 @@ finish() {
   if [[ "$created" == true ]]; then
     if (( result != 0 )); then
       kubectl --request-timeout=5s get pods,events -A -o yaml > "$logs/resources.yaml" 2>&1 || true
-      kubectl --request-timeout=5s get agentdefinitions,agentinstances,agentgroups,clustercapabilities,clusterchecks -A -o yaml > "$logs/agentrally-resources.yaml" 2>&1 || true
+      kubectl --request-timeout=5s get agentdefinitions,agentinstances,agentgroups -A -o yaml > "$logs/agentrally-resources.yaml" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agentrally-system logs deployment/agentrally-operator --pod-running-timeout=5s --all-containers > "$logs/operator.log" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agentrally-system logs deployment/agentrally-operator-connector --pod-running-timeout=5s --all-containers > "$logs/connector.log" 2>&1 || true
       timeout 10s kubectl --request-timeout=5s -n agent-sandbox-system logs deployment/agent-sandbox-controller --pod-running-timeout=5s --all-containers > "$logs/upstream.log" 2>&1 || true

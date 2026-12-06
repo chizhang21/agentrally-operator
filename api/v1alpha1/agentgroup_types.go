@@ -135,6 +135,10 @@ func (g *AgentGroup) NamespaceName() string {
 }
 
 type AgentGroupStatus struct {
+	// NetworkPolicyObservedAt is the time of the last provider configuration check, not a traffic probe.
+	// +optional
+	NetworkPolicyObservedAt *metav1.Time `json:"networkPolicyObservedAt,omitempty"`
+
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +optional

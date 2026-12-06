@@ -147,7 +147,7 @@ kubectl -n agentrally-http-api-agent describe agentinstance http-api-agent
 | Agent 配置和运维 | [使用指南](docs/usage.md) |
 | 资源示例 | [示例](examples) |
 | Agent 模板 | [Agent 模板](docs/agent-templates.md) |
-| 集群能力发现与运行时、存储校验 | [集群能力](docs/cluster-capabilities.md) |
+| 可选的 kubecan 集群发现及运行时、存储探测 | [集群能力](docs/cluster-capabilities.md) |
 | 架构 | [架构](docs/architecture.md) |
 | 开发 | [开发指南](docs/development.md) |
 | Orchestrator 集成 | [Values](examples/values/orchestrator.yaml) · [出站 Connector](docs/outbound-connector.md) |

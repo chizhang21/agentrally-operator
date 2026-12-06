@@ -133,6 +133,9 @@ An older values file with `connector.invocationPreview: true` must drop that set
 Update explicitly pinned `image.tag` or `image.digest` values for the new release, including those under `connector.image`.
 No separate `kubectl apply` of AgentRally CRDs is needed.
 
+If upgrading from AgentRally’s legacy discovery and probe APIs, finish active checks before upgrading.
+See [kubecan setup and migration](cluster-capabilities.md).
+
 Uninstall retains CRDs and Agent resources.
 Clean up Agents and Groups while the Operator is still running; see
 [Lifecycle](usage.md#lifecycle).

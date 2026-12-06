@@ -226,30 +226,6 @@ func TestGroupIgnoresTimingsButObservesAllocationAndSummaryChanges(t *testing.T)
 	}
 }
 
-func TestCapabilitiesWatchMapsPolicyGroups(t *testing.T) {
-	group, ns, _, _, _ := testutil.Fixture()
-	group.Spec.NetworkPolicy = &networkingv1.NetworkPolicySpec{}
-	c, scheme := testutil.Client(t, group, ns)
-	r := &Reconciler{Client: c, Scheme: scheme}
-	report := &v1.ClusterCapabilities{ObjectMeta: metav1.ObjectMeta{Name: "cluster"}}
-	requests := r.mapCapabilities(ctx, report)
-	if len(requests) != 1 || requests[0].Name != group.Name {
-		t.Fatal("group report dependency not mapped", requests)
-	}
-	report.Name = "other"
-	if len(r.mapCapabilities(ctx, report)) != 0 {
-		t.Fatal("noncanonical report mapped")
-	}
-	group.Spec.NetworkPolicy = nil
-	if err := c.Update(ctx, group); err != nil {
-		t.Fatal(err)
-	}
-	report.Name = "cluster"
-	if len(r.mapCapabilities(ctx, report)) != 0 {
-		t.Fatal("group without network policy mapped")
-	}
-}
-
 func TestGroupReadyDoesNotDependOnUnusedHTTPRouteDefaults(t *testing.T) {
 	group, ns, _, _, _ := testutil.Fixture()
 	group.Status = v1.AgentGroupStatus{}

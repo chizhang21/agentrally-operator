@@ -101,10 +101,12 @@ Scope identifiers are identity preconditions, not credentials.
 | `configmaps` | GET, POST, DELETE | Group and namespace identity; configuration creation, metadata reads and guarded deletion |
 | `persistentvolumeclaims` | GET | Group namespace; selected identity, spec and status fields |
 | `instanceobservations` | GET one | Group and namespace identity |
-| `clustercapabilities` | GET | Unscoped, read-only discovery |
+| `capabilitydiscoveries` | GET | Unscoped, read-only kubecan.io discovery (summary and pages); requires kubecan installed |
 
-Group inventory is an administrator operation.
-Do not expose the cluster-wide list to tenant callers.
+Group inventory and kubecan discovery are administrator operations.
+Do not expose cluster-wide inventory or discovery pages to tenant callers.
+For large kubecan inventories, read the `cluster` summary and fetch its referenced pages by name rather than requesting all pages in one response.
+If a referenced page has been retired, restart the read from the current summary.
 After discovering or creating a Group, bind its UID and discover its namespace:
 
 ```json

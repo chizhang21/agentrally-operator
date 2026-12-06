@@ -38,7 +38,7 @@ func renderedCRD(t *testing.T, plural string) *apiextensionsv1.CustomResourceDef
 // Fake clients do not apply CRD pruning. Exercise the API-server's pruning code
 // so labels, annotations and native scheduling/container fields survive admission.
 func TestNativeObjectsSurviveStructuralPruning(t *testing.T) {
-	for _, sampleType := range []struct{ kind, plural, file string }{{"agentgroup", "agentgroups", "02-group.yaml"}, {"agentdefinition", "agentdefinitions", "03-definition.yaml"}, {"agentinstance", "agentinstances", "04-instance-full.yaml"}, {"clustercapabilities", "clustercapabilities", "01-cluster-capabilities.yaml"}} {
+	for _, sampleType := range []struct{ kind, plural, file string }{{"agentgroup", "agentgroups", "02-group.yaml"}, {"agentdefinition", "agentdefinitions", "03-definition.yaml"}, {"agentinstance", "agentinstances", "04-instance-full.yaml"}} {
 		kind := sampleType.kind
 		t.Run(kind, func(t *testing.T) {
 			crd := renderedCRD(t, sampleType.plural)
@@ -107,43 +107,7 @@ func TestNativeObjectsSurviveStructuralPruning(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if kind == "clustercapabilities" {
-				report := &v1.ClusterCapabilities{}
-				if err := yaml.Unmarshal(sample, report); err != nil {
-					t.Fatal(err)
-				}
-				now := metav1.Now()
-				report.Spec = v1.ClusterCapabilitiesSpec{RuntimeMappings: []v1.RuntimeMapping{{RuntimeClassName: "custom", Family: "kata", Category: "VirtualMachine", ImageContract: "LinuxOCI"}}, StorageMappings: []v1.StorageMapping{{StorageClassName: "opaque", Type: "Filesystem"}, {StorageClassName: "devices", Type: "Block"}}}
-				report.Status = v1.ClusterCapabilitiesStatus{ObservedAt: &now, ObservedGeneration: 1,
-					CatalogRevision: "catalog-revision", Sections: []v1.DiscoverySectionObservation{{Name: "RuntimeDiscoveryReady", LastAttemptAt: &now, LastSuccessAt: &now}},
-					DefaultRuntime:   &v1.RuntimeObservation{Name: "default", Family: "unknown", Category: "Unknown", ImageContract: "Unknown", Status: "Unknown", EligibleNodes: 1, Source: "NativeAPI"},
-					Runtimes:         []v1.RuntimeObservation{{Name: "kata", Handler: "kata-qemu", Family: "kata", Category: "VirtualMachine", ImageContract: "LinuxOCI", Status: "Observed", EligibleNodes: 1}},
-					NodeRuntimes:     []v1.NodeRuntimeObservation{{Implementation: "containerd", Version: "2.1.0", Nodes: 1}},
-					StorageClasses:   []v1.StorageObservation{{Name: "files", Provisioner: "smb.csi.k8s.io", CSIDriver: "smb.csi.k8s.io", Type: "Filesystem", Source: "BuiltInCatalog", Status: "Observed", Default: true, DriverDeclared: true, DriverRegistered: true}},
-					CSIDrivers:       []string{"nfs.csi.k8s.io"},
-					CSIDriverDetails: []v1.CSIDriverObservation{{Name: "nfs.csi.k8s.io", Declared: true, RegisteredNodes: 1, TopologyKeys: []string{"zone"}}},
-					NetworkPolicy:    &v1.NetworkPolicyObservation{Status: "Supported", Reason: "ReadyProviderConfigurationObserved", Providers: []v1.NetworkPolicyProviderObservation{{Name: "calico-node", Namespace: "kube-system", Provider: "Calico", Status: "Supported"}}}}
-				report.Status.Capabilities = []v1.CapabilityObservation{{Name: "Filesystem", DisplayName: "Filesystem volumes", Category: "Storage", Description: "File service configuration", Status: "Observed",
-					Resources: []v1.CapabilityReference{{Kind: "StorageClass", Name: "files", Status: "Observed", Source: "BuiltInCatalog"}},
-				}}
-				report.Status.Runtimes[0].Source = "InstallerMetadata"
-				report.Status.Runtimes[0].HandlerEvidence = &v1.RuntimeHandlerEvidence{ReportedNodes: 1}
-				report.Status.Runtimes[0].Features = &v1.RuntimeFeaturesObservation{UserNamespaces: v1.RuntimeFeatureObservation{ReportedSupportedNodes: 1}, RecursiveReadOnlyMounts: v1.RuntimeFeatureObservation{UnknownNodes: 1}}
-				report.Status.RuntimeHandlers = []v1.NodeRuntimeHandlerObservation{{Name: "", ReportedNodes: 1, Features: *report.Status.Runtimes[0].Features}}
-				report.Status.Capabilities = append(report.Status.Capabilities, v1.CapabilityObservation{Name: "VirtualMachineIsolation", DisplayName: "VM isolation", Category: "Isolation", Description: "Guest kernel isolation", Status: "Observed",
-					Resources: []v1.CapabilityReference{{Kind: "RuntimeClass", Name: "custom", Status: "Observed", Source: "RuntimeClassDeclared"}},
-				})
-				object, err = runtime.DefaultUnstructuredConverter.ToUnstructured(report)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
 			before := runtime.DeepCopyJSON(object)
-			if kind == "clustercapabilities" {
-				storage := object["status"].(map[string]interface{})["storageClasses"].([]interface{})[0].(map[string]interface{})
-				storage["reclaimPolicy"] = "Delete"
-				storage["volumeBindingMode"] = "WaitForFirstConsumer"
-			}
 			pruning.Prune(object, checks.structural, true)
 			if !reflect.DeepEqual(before["status"], object["status"]) {
 				t.Fatal("CRD discarded current observation fields or retained retired fields")
@@ -160,37 +124,6 @@ func TestNativeObjectsSurviveStructuralPruning(t *testing.T) {
 		})
 	}
 }
-func TestCapabilityAdmission(t *testing.T) {
-	crd := renderedCRD(t, "clustercapabilities")
-	checks := newAdmissionSchema(t, crd.Spec.Versions[0].Schema.OpenAPIV3Schema, true)
-	for _, tc := range []struct {
-		name, resourceName, category, contract string
-		valid                                  bool
-	}{
-		{"canonical", "cluster", "VirtualMachine", "LinuxOCI", true},
-		{"other-name", "duplicate", "VirtualMachine", "LinuxOCI", false},
-		{"wasm", "cluster", "WebAssembly", "WasmWASI", true},
-		{"vm-unknown-image", "cluster", "VirtualMachine", "Unknown", true},
-		{"wasm-unknown-image", "cluster", "WebAssembly", "Unknown", true},
-		{"unknown-isolation", "cluster", "Unknown", "LinuxOCI", true},
-		{"wasm-oci", "cluster", "WebAssembly", "LinuxOCI", false},
-		{"vm-wasm", "cluster", "VirtualMachine", "WasmWASI", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			object := map[string]interface{}{
-				"metadata": map[string]interface{}{"name": tc.resourceName},
-				"spec": map[string]interface{}{"runtimeMappings": []interface{}{map[string]interface{}{
-					"runtimeClassName": "custom", "family": "custom", "category": tc.category, "imageContract": tc.contract,
-				}}},
-			}
-			errs := checks.validate(object, nil)
-			if (len(errs) == 0) != tc.valid {
-				t.Fatalf("valid=%v, errors=%v", tc.valid, errs)
-			}
-		})
-	}
-}
-
 func TestInteractionAdmission(t *testing.T) {
 	crd := renderedCRD(t, "agentinstances")
 	public := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["interaction"]

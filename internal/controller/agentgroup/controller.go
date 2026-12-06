@@ -30,7 +30,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // GroupFinalizer guards group-owned namespace and capacity cleanup.
@@ -106,12 +105,20 @@ func (r *Reconciler) status(ctx context.Context, group *v1.AgentGroup, ready boo
 		if reader == nil {
 			reader = r.Client
 		}
-		validationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		condition := capabilities.NetworkCondition(capabilities.ReadReport(validationCtx, reader), group.Generation)
-		cancel()
-		meta.SetStatusCondition(&group.Status.Conditions, condition)
+		previous := meta.FindStatusCondition(group.Status.Conditions, "NetworkPolicySupported")
+		now := time.Now()
+		stamp := group.Status.NetworkPolicyObservedAt
+		if previous == nil || previous.ObservedGeneration != group.Generation || stamp == nil || now.Before(stamp.Time) || now.Sub(stamp.Time) >= controller.DependencyRetry {
+			validationCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			condition := capabilities.NetworkCondition(validationCtx, reader, group.Generation)
+			cancel()
+			meta.SetStatusCondition(&group.Status.Conditions, condition)
+			observed := metav1.Now()
+			group.Status.NetworkPolicyObservedAt = &observed
+		}
 	} else {
 		meta.RemoveStatusCondition(&group.Status.Conditions, "NetworkPolicySupported")
+		group.Status.NetworkPolicyObservedAt = nil
 	}
 	group.Status.Namespace, group.Status.ObservedGeneration = group.NamespaceName(), group.Generation
 	status := metav1.ConditionFalse
@@ -180,24 +187,6 @@ func (r *Reconciler) finalize(ctx context.Context, group *v1.AgentGroup) (ctrl.R
 	return ctrl.Result{}, controller.RemoveFinalizer(ctx, r.Client, group, GroupFinalizer)
 }
 
-func (r *Reconciler) mapCapabilities(ctx context.Context, object client.Object) []reconcile.Request {
-	if object.GetName() != "cluster" {
-		return nil
-	}
-	groups := &v1.AgentGroupList{}
-	if err := r.List(ctx, groups); err != nil {
-		ctrl.LoggerFrom(ctx).Error(diagnostics.SafeError(err), "unable to map capabilities to AgentGroups")
-		return nil
-	}
-	var requests []reconcile.Request
-	for _, group := range groups.Items {
-		if group.Spec.NetworkPolicy != nil || controller.ManagedInvocation(&group) {
-			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&group)})
-		}
-	}
-	return requests
-}
-
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.Client, r.Scheme = mgr.GetClient(), mgr.GetScheme()
 	r.Reader = mgr.GetAPIReader()
@@ -206,8 +195,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Namespace{}).Owns(&corev1.ResourceQuota{}).Owns(&corev1.LimitRange{}).Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&networkingv1.NetworkPolicy{}, handler.EnqueueRequestsFromMapFunc(r.mapNamespacePolicy)).
 		Watches(&v1.AgentInstance{}, handler.EnqueueRequestsFromMapFunc(r.mapGroupMember), builder.WithPredicates(groupMemberChanges())).
-		Watches(&v1.AgentDefinition{}, handler.EnqueueRequestsFromMapFunc(r.mapGroupMember), builder.WithPredicates(groupMemberChanges())).
-		Watches(&v1.ClusterCapabilities{}, handler.EnqueueRequestsFromMapFunc(r.mapCapabilities), builder.WithPredicates(controller.CapabilityChanges())).Complete(r)
+		Watches(&v1.AgentDefinition{}, handler.EnqueueRequestsFromMapFunc(r.mapGroupMember), builder.WithPredicates(groupMemberChanges())).Complete(r)
 }
 
 // Heartbeats and Pod timing observations do not change Group summaries or pool

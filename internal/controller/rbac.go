@@ -25,20 +25,13 @@ package controller
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch,namespace=system
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;patch;delete
 
-// +kubebuilder:rbac:groups=arally.io,resources=clusterchecks,verbs=get;list;watch
-// +kubebuilder:rbac:groups=arally.io,resources=clusterchecks/status,verbs=get;update;patch
-
-// Capability discovery only reads native resources. It creates the default report
-// when absent, preserving spec/metadata on existing reports.
-// +kubebuilder:rbac:groups=arally.io,resources=clustercapabilities,verbs=get;list;watch;create
-// +kubebuilder:rbac:groups=arally.io,resources=clustercapabilities/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=core,resources=nodes;configmaps,verbs=get;list;watch
-// +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get;list;watch
-// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses;csidrivers;csinodes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=get;list;watch
+// The Group observes CNI configuration; kubecan preflight only gets named runtime classes and PVCs.
+// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch
+// +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get
+// +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=list
 // +kubebuilder:rbac:groups=cilium.io,resources=ciliumnodeconfigs,verbs=list
 
-// Core owns execution Pods. Probe writes are granted by a namespaced binding.
+// Core owns execution Pods; the Operator only reads them.
 // +kubebuilder:rbac:groups=core,resources=pods,verbs=get
 // ServiceAccounts are administrator-managed; the Operator only verifies references.
 // +kubebuilder:rbac:groups=core,resources=serviceaccounts,verbs=get

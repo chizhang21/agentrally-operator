@@ -97,8 +97,8 @@ func TestCiliumGeneratedConfigurationUsesSharedPathsAndSources(t *testing.T) {
 					return c.List(ctx, list, opts...)
 				}})
 			}
-			observed := Discover(t.Context(), reader).NetworkPolicy
-			if len(observed.Providers) != 1 || observed.Providers[0].Status != want || observed.EnforcementVerified {
+			observed := observedProviders(t, t.Context(), reader)
+			if len(observed) != 1 || observed[0].Status != want {
 				t.Fatalf("generated configuration: want %s, got %+v", want, observed)
 			}
 		})
@@ -112,8 +112,8 @@ func TestCiliumAuditModeIsNotEnforcementConfiguration(t *testing.T) {
 		t.Run(config.key, func(t *testing.T) {
 			ds := ciliumDaemon("cilium-config")
 			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cilium-config", Namespace: ds.Namespace}, Data: map[string]string{config.key: config.value}}
-			observed := Discover(t.Context(), testClient(t, ds, cm)).NetworkPolicy
-			if len(observed.Providers) != 1 || observed.Providers[0].Status != "Unsupported" || observed.Providers[0].Reason != config.reason {
+			observed := observedProviders(t, t.Context(), testClient(t, ds, cm))
+			if len(observed) != 1 || observed[0].Status != "Unsupported" || observed[0].Reason != config.reason {
 				t.Fatal("non-enforcing configuration advertised policy enforcement configuration", observed)
 			}
 		})

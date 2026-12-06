@@ -533,8 +533,6 @@ func update(t *testing.T, ctx context.Context, kube client.Client, object client
 			object.(*v1.AgentInstance).Spec = *desired.Spec.DeepCopy()
 		case *v1.AgentGroup:
 			object.(*v1.AgentGroup).Spec = *desired.Spec.DeepCopy()
-		case *v1.ClusterCapabilities:
-			object.(*v1.ClusterCapabilities).Spec = *desired.Spec.DeepCopy()
 		default:
 			t.Fatalf("unsupported E2E intent update: %T", object)
 		}

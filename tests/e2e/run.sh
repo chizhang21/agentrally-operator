@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 KIND=${KIND:-kind}
-for tool in "$KIND" docker kubectl helm go curl timeout tee awk sha256sum git rg; do
+for tool in "$KIND" docker kubectl helm go curl timeout tee awk sha256sum git find; do
   command -v "$tool" >/dev/null || { echo "Required E2E tool is missing: $tool" >&2; exit 1; }
 done
 source tests/e2e/versions.env
@@ -167,7 +167,7 @@ fi
   git status --porcelain --untracked-files=normal
   printf 'tracked_diff_sha256='; git diff --binary --no-ext-diff HEAD | sha256sum
   printf 'untracked_files_sha256='; git ls-files --others --exclude-standard -z | sort -z | xargs -0 -r sha256sum | sha256sum
-  printf 'examples_sha256='; rg --files -0 examples | sort -z | xargs -0 -r sha256sum | sha256sum
+  printf 'examples_sha256='; find examples -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum
   if [[ -f "$chart" ]]; then sha256sum "$chart"; else find "$chart" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum; fi
   helm show chart "$chart"
   # Image ID is the Docker configuration digest, not the registry manifest digest.

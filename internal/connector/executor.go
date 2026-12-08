@@ -280,12 +280,16 @@ func requestDeleteOptions(req Request) (metav1.DeleteOptions, error) {
 	}
 	//nolint:staticcheck // Reject deprecated orphaning requests rather than silently accepting them.
 	if options.GracePeriodSeconds != nil || options.OrphanDependents != nil || len(options.DryRun) != 0 || options.IgnoreStoreReadErrorWithClusterBreakingPotential != nil {
-		return metav1.DeleteOptions{}, protocolError(http.StatusBadRequest, "BadRequest", "delete supports only concurrency preconditions and foreground propagation")
+		return metav1.DeleteOptions{}, protocolError(http.StatusBadRequest, "BadRequest", "delete supports only concurrency preconditions and the resource's deletion propagation policy")
 	}
-	if options.PropagationPolicy != nil && *options.PropagationPolicy != metav1.DeletePropagationForeground {
-		return metav1.DeleteOptions{}, protocolError(http.StatusBadRequest, "BadRequest", "delete requires foreground propagation")
+	propagation := metav1.DeletePropagationForeground
+	if req.Resource == "agentgroups" {
+		// Group finalization checks retained workspaces before deleting dependents.
+		propagation = metav1.DeletePropagationBackground
 	}
-	foreground := metav1.DeletePropagationForeground
-	options.PropagationPolicy = &foreground
+	if options.PropagationPolicy != nil && *options.PropagationPolicy != propagation {
+		return metav1.DeleteOptions{}, protocolError(http.StatusBadRequest, "BadRequest", "delete requires "+string(propagation)+" propagation for "+req.Resource)
+	}
+	options.PropagationPolicy = &propagation
 	return options, nil
 }

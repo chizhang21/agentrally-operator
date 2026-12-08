@@ -27,6 +27,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -390,4 +392,53 @@ func TestConnectorManagement(t *testing.T) {
 	if deleteACKAttempts.Load() != 2 || secretDeletes.Load() != 3 {
 		t.Fatalf("Secret deletion replayed or a rejected request reached Kubernetes: ACKs=%d, deletes=%d", deleteACKAttempts.Load(), secretDeletes.Load())
 	}
+	verifyGroupDeletion(t, ctx, admin, send)
+}
+
+func verifyGroupDeletion(t *testing.T, ctx context.Context, kube client.Client, send func(connector.Request, int) connector.Response) {
+	t.Helper()
+	group := readyGroup(t, ctx, kube, "deletion-guard")
+	ns := &corev1.Namespace{}
+	if err := kube.Get(ctx, client.ObjectKey{Name: group.Status.Namespace}, ns); err != nil {
+		t.Fatal(err)
+	}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "retained", Namespace: ns.Name}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("16Mi")}}}}
+	create(t, ctx, kube, pvc)
+	await(t, "Group observed retained PVC", func() (bool, error) {
+		err := kube.Get(ctx, client.ObjectKeyFromObject(group), group)
+		return group.Status.Summary != nil && group.Status.Summary.Storage.PVCs == 1, err
+	})
+	fg := metav1.DeletePropagationForeground
+	if err := kube.Delete(ctx, group, client.PropagationPolicy(fg)); (!apierrors.IsInvalid(err) && !apierrors.IsForbidden(err)) || !strings.Contains(err.Error(), "group-deletion.arally.io") {
+		t.Fatalf("foreground Kubernetes delete was not denied: %v", err)
+	}
+	deleteGroup := func(id string, policy *metav1.DeletionPropagation, want int) {
+		t.Helper()
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(group), group); err != nil || group.DeletionTimestamp != nil {
+			t.Fatal("Group is not live", err)
+		}
+		body, err := json.Marshal(metav1.DeleteOptions{PropagationPolicy: policy, Preconditions: &metav1.Preconditions{UID: &group.UID, ResourceVersion: &group.ResourceVersion}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(connector.Request{ID: id, Method: http.MethodDelete, Resource: "agentgroups", Name: group.Name, Scope: &connector.RequestScope{GroupName: group.Name, GroupUID: string(group.UID)}, Body: body}, want)
+	}
+	deleteGroup("reject-foreground", &fg, http.StatusBadRequest)
+	deleteGroup("guarded-delete", nil, http.StatusAccepted)
+	await(t, "GroupInUse while PVC remains", func() (bool, error) {
+		err := kube.Get(ctx, client.ObjectKeyFromObject(group), group)
+		cond := meta.FindStatusCondition(group.Status.Conditions, "Ready")
+		return group.DeletionTimestamp != nil && cond != nil && cond.Reason == "GroupInUse", err
+	})
+	for _, obj := range []client.Object{ns, pvc} {
+		uid := obj.GetUID()
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil || obj.GetUID() != uid || obj.GetDeletionTimestamp() != nil {
+			t.Fatalf("guard failed to preserve %T %s: %v", obj, obj.GetName(), err)
+		}
+	}
+	if err := kube.Delete(ctx, pvc); err != nil {
+		t.Fatal(err)
+	}
+	awaitDeleted(t, ctx, kube, group)
+	awaitDeleted(t, ctx, kube, ns)
 }

@@ -2,7 +2,8 @@ package agentinstance
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -303,7 +304,8 @@ func TestPreflightReadFailureDoesNotHideConfirmedProblems(t *testing.T) {
 			c, scheme := clientWithPublishedDefinitions(t, definition, nativeTemplate(definition, source), g, ns, w)
 			reader := interceptor.NewClient(c, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, object client.Object, opts ...client.GetOption) error {
 				if _, ok := object.(*nodev1.RuntimeClass); ok {
-					return errors.New("private reader detail")
+					// An intermediary's 404 is not evidence that this RuntimeClass is missing.
+					return fmt.Errorf("private reader detail: %w", apierrors.NewGenericServerResponse(http.StatusNotFound, "get", nodev1.Resource("runtimeclasses"), key.Name, "", 0, true))
 				}
 				return c.Get(ctx, key, object, opts...)
 			}})

@@ -1,11 +1,13 @@
 # Cluster capabilities
 
-AgentRally embeds [kubecan preflight](https://github.com/chizhang21/kubecan/tree/v0.0.1-rc.3/pkg/preflight) for live checks of a proposed PodSpec.
-It reads the selected RuntimeClass and directly referenced PVCs by name.
+AgentRally validates the resolved PodSpec directly against the Kubernetes API during instance reconciliation and Definition prewarming.
+It reads the selected RuntimeClass by name and directly referenced PVCs in the workload namespace.
+It checks RuntimeClass node-selector conflicts and whether each referenced PVC can be used as the declared mount or block device.
 A confirmed conflict can block allocation or an update.
 An inconclusive read is not a confirmed conflict.
 A clean result does not guarantee scheduling, sandbox startup or storage access.
-Neither kubecan CRDs nor a running kubecan controller are required for AgentRally to operate.
+Kubecan is an optional CRD integration for cluster inventory and explicit probes, not a Go dependency or an allocation prerequisite.
+The Operator neither submits a check nor waits for a discovery report when starting an agent.
 
 AgentRally still enforces Group execution policy and pins workspace PVC identity.
 
@@ -26,16 +28,17 @@ Provider configuration does not verify packet filtering; see [native outbound po
 
 ## Optional inventory and probes
 
-Install the [kubecan release](https://github.com/chizhang21/kubecan/releases/tag/v0.0.1-rc.3) separately when inventory or execution evidence is needed:
+AgentRally targets the [kubecan v0.0.1 CRDs](https://github.com/chizhang21/kubecan/tree/v0.0.1/charts/kubecan/crds).
+If you need inventory or probe results, install kubecan separately once its v0.0.1 OCI chart is available:
 
 ```sh
 helm upgrade --install kubecan oci://ghcr.io/chizhang21/charts/kubecan \
-  --version 0.0.1-rc.3 -n kubecan-system --create-namespace
+  --version 0.0.1 -n kubecan-system --create-namespace
 kubectl get capabilitydiscoveries.kubecan.io cluster -o yaml
 ```
 
 `CapabilityDiscovery/cluster` is a summary.
-Read its referenced pages for full inventory; see [kubecan's discovery reader](https://github.com/chizhang21/kubecan/blob/v0.0.1-rc.3/README.md#reading-a-discovery-result).
+Read its referenced pages for full inventory; see [kubecan's discovery reader](https://github.com/chizhang21/kubecan/blob/v0.0.1/README.md#reading-a-discovery-result).
 
 Edit [the example checks](../examples/01-cluster-check.yaml) to select installed classes before submitting them:
 

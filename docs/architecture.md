@@ -181,7 +181,8 @@ Optional HTTP access uses a UID-bound Service and an accepted route.
 NetworkPolicy configuration requires a suitable CNI; policies are additive.
 
 Kubecan supplies optional runtime and storage inventory and on-demand probes.
-AgentRally uses kubecan’s Go preflight validator directly, without querying a discovery report.
+AgentRally validates the proposed workload against live Kubernetes objects.
+Allocation does not query a kubecan report or submit a probe.
 A clean preflight does not attest execution, storage I/O or filtering.
 See [capability evidence](cluster-capabilities.md).
 

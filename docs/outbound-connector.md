@@ -148,7 +148,9 @@ A creation request uses the native CR body:
   Updates must preserve controller-owned finalizers and owner references.
   Connector rejects updates to deleting resources.
 - Creates and updates request strict API-server field validation.
-- DELETE needs native DeleteOptions with UID and resourceVersion preconditions and uses foreground deletion.
+- DELETE needs native DeleteOptions with UID and resourceVersion preconditions.
+  Group deletion selects `Background` so the Group finalizer can protect retained workspaces. Clients that explicitly requested `Foreground` for Groups must omit it or select `Background`.
+  Other managed resources still use `Foreground`.
   Unknown fields and other deletion options are rejected.
   Follow [Group deletion order](usage.md#lifecycle).
 

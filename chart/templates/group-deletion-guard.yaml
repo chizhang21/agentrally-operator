@@ -1,0 +1,31 @@
+# A Group finalizer cannot stop foreground GC from deleting the namespace (or
+# its policy) while the Group itself still exists. Reject that request before GC
+# can see it, including for Groups created by older releases.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: group-deletion.arally.io
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [arally.io]
+        apiVersions: ['*']
+        operations: [DELETE]
+        resources: [agentgroups]
+        scope: Cluster
+  validations:
+    - expression: "!has(request.options) || ((!has(request.options.propagationPolicy) || request.options.propagationPolicy == 'Background') && !has(request.options.orphanDependents))"
+      message: "AgentGroup deletion requires background propagation so the cleanup finalizer can protect the namespace and workspaces"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: group-deletion.arally.io
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  policyName: group-deletion.arally.io
+  validationActions: [Deny]

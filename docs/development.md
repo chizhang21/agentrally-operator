@@ -305,3 +305,24 @@ recreation, and external PVC retention after Instance deletion.
 Results establish the tested versions and paths only.
 Kind cannot substitute for a specific Kata, production CSI or CNI acceptance run.
 Passive capability discovery remains separate from execution evidence.
+
+### Workspace recovery drill
+
+```sh
+E2E_TEST='^(TestConnectorManagement|TestWorkspaceRecoveryDrill)$' make e2e
+E2E_CNI=cilium E2E_TEST='^TestNetworkPolicyTraffic$' make e2e
+```
+
+The first command checks Group deletion through the Kubernetes API and Connector in a disposable Kind cluster.
+The recovery drill restarts the Operator and replaces a workload Pod.
+It checks that the PVC UID and contents are unchanged, then restores a file from a host-side backup to a fresh PVC.
+Set `E2E_RUNTIME_CLASS` and `E2E_RECOVERY_STORAGE_CLASS` to select installed classes instead of the cluster defaults.
+This is not an application-consistent backup or a node-fencing test.
+
+The second command verifies deny and allow paths with actual traffic.
+A kindnet run does not establish isolation.
+
+Before production sign-off, repeat in an authorized staging environment matching the intended Kubernetes, RuntimeClass, CNI and CSI versions.
+Quiesce a disposable workload and take an independent backup using the intended backup system.
+Restore into a new volume. Record the identities, data hashes, traffic results and measured recovery time.
+Do not restart a shared controller or delete a production Pod as part of an unapproved drill.

@@ -8,7 +8,6 @@ import (
 	v1 "agentrally/operator/api/v1alpha1"
 	"agentrally/operator/internal/controller"
 
-	"github.com/chizhang21/kubecan/pkg/preflight"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,20 +42,8 @@ func (v *capabilityValidation) add(status metav1.ConditionStatus, reason, messag
 func ValidateCapabilities(ctx context.Context, reader client.Reader, namespace string, generation int64, group *v1.AgentGroup, pod *corev1.PodSpec) metav1.Condition {
 	v := newCapabilityValidation(generation)
 	validateExecutionPolicy(pod, group.Spec.ExecutionPolicy, &v)
-	problems, err := preflight.Validate(ctx, reader, namespace, *pod)
-	for _, problem := range problems {
-		reason := problem.Reason
-		switch reason {
-		case preflight.NodeSelectorConflict:
-			reason = "RuntimeSchedulingConflict"
-		case preflight.PVCLost, preflight.PVCTerminating:
-			reason = "PVCUnavailable"
-		}
-		v.add(metav1.ConditionFalse, reason, problem.Field+": "+problem.Message)
-	}
-	if err != nil {
-		v.add(metav1.ConditionUnknown, "ReferenceReadFailed", "A preflight reference could not be read")
-	}
+	v.checkRuntimeClass(ctx, reader, pod)
+	v.checkVolumeClaims(ctx, reader, namespace, pod)
 	if group.Spec.NetworkPolicy != nil {
 		c := groupNetworkEvidence(group, time.Now())
 		v.add(c.Status, c.Reason, c.Message)

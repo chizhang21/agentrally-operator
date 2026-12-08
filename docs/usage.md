@@ -641,6 +641,11 @@ kubectl -n agentrally-demo get agentdefinitions,agentinstances,sandboxes,pvc
 Deleting the Group's Namespace deletes remaining namespaced resources, including
 Secrets.
 Do not use Group deletion as a substitute for data retention planning.
+Use the default background propagation for Group deletion.
+The cleanup finalizer checks for remaining workspaces before it deletes the namespace.
+If an in-use Group is already terminating, Connector refuses namespaced writes; an authorized Kubernetes administrator must clear remaining blockers after securing their data.
+The chart rejects foreground and orphan propagation for Groups before Kubernetes can garbage-collect their dependents.
+This guard does not protect a direct delete of the Namespace or PVC. Restrict those permissions separately.
 
 ### Natural completion
 

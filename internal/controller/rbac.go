@@ -25,7 +25,7 @@ package controller
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch,namespace=system
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;patch;delete
 
-// The Group observes CNI configuration; kubecan preflight only gets named runtime classes and PVCs.
+// The Group observes CNI configuration; workload validation only gets named RuntimeClasses and PVCs.
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get
 // +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=list

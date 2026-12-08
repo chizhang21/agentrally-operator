@@ -1,6 +1,8 @@
 # Installation
 
 Use Helm 3.17 or later and an account that can create and update CRDs and cluster RBAC.
+The Kubernetes API server must serve `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy and enforce its bindings (Kubernetes 1.30+).
+The installer must be able to create and update both policies and bindings.
 Install one AgentRally Operator release per cluster.
 The chart installs and upgrades AgentRally's CRDs as part of that release.
 
@@ -136,7 +138,11 @@ No separate `kubectl apply` of AgentRally CRDs is needed.
 If upgrading from AgentRally’s legacy discovery and probe APIs, finish active checks before upgrading.
 See [kubecan setup and migration](cluster-capabilities.md).
 
-Uninstall retains CRDs and Agent resources.
+Before upgrading, pause Group deletions: the guard cannot undo a delete already in progress.
+After installation or upgrade, verify that `kubectl delete agentgroup NAME --cascade=foreground --dry-run=server` is **denied by `group-deletion.arally.io`** for a live test Group.
+Do not enable Group deletion until this check passes.
+
+Uninstall retains CRDs, Agent resources, and the Group deletion policy and binding. Keep the guard while Group resources remain.
 Clean up Agents and Groups while the Operator is still running; see
 [Lifecycle](usage.md#lifecycle).
 

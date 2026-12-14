@@ -39,7 +39,10 @@ func run() error {
 	flag.StringVar(&config.ID, "connector-id", "", "Stable backend cluster/connector id")
 	flag.StringVar(&config.TokenFile, "connector-token-file", "/var/run/agentrally-connector/token", "Mounted backend credential file")
 	flag.StringVar(&config.CAFile, "connector-ca-file", "", "Optional backend private CA PEM file")
+	flag.StringVar(&config.RuntimeSecret, "connector-runtime-secret", "", "Helm-provisioned runtime Secret for one-time enrollment")
 	flag.Parse()
+	config.Namespace = electionNamespace
+	config.EnrollmentFile = "/var/run/agentrally-enrollment/token"
 	ctrl.SetLogger(logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil)))
 	cfg, err := ctrl.GetConfig()
 	if err != nil {

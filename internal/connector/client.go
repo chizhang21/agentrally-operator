@@ -22,10 +22,13 @@ import (
 )
 
 type Config struct {
-	Endpoint  string
-	ID        string
-	TokenFile string
-	CAFile    string
+	Endpoint       string
+	ID             string
+	TokenFile      string
+	CAFile         string
+	RuntimeSecret  string
+	Namespace      string
+	EnrollmentFile string
 }
 
 // Client runs the management relay on the elected replica.
@@ -47,8 +50,12 @@ func NewClient(config Config, executor Executor) (*Client, error) {
 	if config.ID == "" || len(validation.IsDNS1123Subdomain(config.ID)) != 0 {
 		return nil, fmt.Errorf("connector id must be a DNS subdomain")
 	}
-	if _, err := loadToken(config.TokenFile); err != nil {
-		return nil, err
+	if config.RuntimeSecret == "" {
+		if _, err := loadToken(config.TokenFile); err != nil {
+			return nil, err
+		}
+	} else if executor.Client == nil || config.EnrollmentFile == "" || config.Namespace == "" {
+		return nil, fmt.Errorf("enrollment requires a namespace, runtime Secret and installation token source")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -80,6 +87,16 @@ func (c *Client) Start(ctx context.Context) error {
 	defer c.ready.Store(false)
 	defer c.http.CloseIdleConnections()
 	backoff := time.Second
+	for c.config.RuntimeSecret != "" && ctx.Err() == nil {
+		if err := c.ensureRuntimeToken(ctx); err == nil {
+			break
+		} else {
+			slog.Warn("Connector enrollment not ready", "reason", err)
+		}
+		if !c.retry(ctx, &backoff, "enrollment") {
+			return nil
+		}
+	}
 	for ctx.Err() == nil {
 		req, err := c.poll(ctx)
 		if err != nil {
@@ -176,6 +193,10 @@ func (c *Client) send(ctx context.Context, method, endpoint string, data []byte)
 	if err != nil {
 		return nil, err
 	}
+	return c.sendBearer(ctx, method, endpoint, data, token)
+}
+
+func (c *Client) sendBearer(ctx context.Context, method, endpoint string, data []byte, token string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -193,9 +214,12 @@ func loadToken(path string) (string, error) {
 	if err != nil || len(data) > 16*1024 {
 		return "", fmt.Errorf("cannot read connector token file")
 	}
-	token := strings.TrimSpace(string(data))
+	return validateToken(strings.TrimSpace(string(data)))
+}
+
+func validateToken(token string) (string, error) {
 	if token == "" {
-		return "", fmt.Errorf("connector token file is empty")
+		return "", fmt.Errorf("connector token is empty")
 	}
 	for _, char := range token {
 		if char <= 32 || char >= 127 {

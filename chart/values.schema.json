@@ -125,9 +125,9 @@
         "id": {
           "type": "string"
         },
-        "credentialsSecret": {
-          "type": "string"
-        },
+        "credentialsSecret": {"type": "string"},
+        "enrollmentToken": {"type": "string"},
+        "enrollmentSecret": {"type": "string"},
         "caFile": {
           "type": "string"
         },
@@ -181,8 +181,12 @@
           "then": {
             "required": [
               "endpoint",
-              "id",
-              "credentialsSecret"
+              "id"
+            ],
+            "oneOf": [
+              {"properties":{"credentialsSecret":{"minLength":1}},"required":["credentialsSecret"]},
+              {"properties":{"enrollmentToken":{"minLength":1}},"required":["enrollmentToken"]},
+              {"properties":{"enrollmentSecret":{"minLength":1}},"required":["enrollmentSecret"]}
             ],
             "properties": {
               "endpoint": {
@@ -195,12 +199,8 @@
                 "maxLength": 253,
                 "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
               },
-              "credentialsSecret": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 253,
-                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
-              }
+              "credentialsSecret": {"pattern":"^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$","maxLength":253},
+              "enrollmentSecret": {"pattern":"^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$","maxLength":253}
             }
           }
         }

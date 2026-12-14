@@ -71,6 +71,12 @@ metadata:
   name: {{ .Release.Name }}-connector
   namespace: {{ .Release.Namespace }}
 rules:
+  {{- if not .Values.connector.credentialsSecret }}
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ include "agentrally-operator.runtimeSecret" . | quote }}]
+    verbs: [get, update]
+  {{- end }}
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     resourceNames: [{{ .Release.Name }}-connector]

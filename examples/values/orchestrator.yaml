@@ -1,6 +1,7 @@
 # Management through an Orchestrator. Replace the endpoint and assigned cluster ID.
 # Agents receive application traffic at their own endpoints.
-# Create this Secret in the release namespace before installation; it needs a token key.
+# This example uses an existing runtime token. For a new pairing, use enrollmentSecret
+# instead of credentialsSecret; see docs/outbound-connector.md for the one-time exchange.
 replicaCount: 2
 connector:
   enabled: true

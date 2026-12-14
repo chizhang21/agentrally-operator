@@ -51,6 +51,9 @@ spec:
             - --health-probe-bind-address=:8081
             - {{ printf "--connector-endpoint=%s" .Values.connector.endpoint | quote }}
             - {{ printf "--connector-id=%s" .Values.connector.id | quote }}
+            {{- if not .Values.connector.credentialsSecret }}
+            - --connector-runtime-secret={{ include "agentrally-operator.runtimeSecret" . }}
+            {{- end }}
             {{- with .Values.connector.caFile }}
             - {{ printf "--connector-ca-file=%s" . | quote }}
             {{- end }}
@@ -83,8 +86,19 @@ spec:
             - name: connector-credentials
               mountPath: /var/run/agentrally-connector
               readOnly: true
+            {{- if not .Values.connector.credentialsSecret }}
+            - name: enrollment
+              mountPath: /var/run/agentrally-enrollment
+              readOnly: true
+            {{- end }}
       volumes:
         - name: connector-credentials
           secret:
-            secretName: {{ .Values.connector.credentialsSecret | quote }}
+            secretName: {{ default (include "agentrally-operator.runtimeSecret" .) .Values.connector.credentialsSecret | quote }}
+        {{- if not .Values.connector.credentialsSecret }}
+        - name: enrollment
+          secret:
+            secretName: {{ default (printf "%s-connector-enrollment" .Release.Name) .Values.connector.enrollmentSecret | quote }}
+            optional: true
+        {{- end }}
 {{- end }}

@@ -18,6 +18,45 @@ The backend authenticates users, authorizes operations and stores their delivery
 Edit [orchestrator.yaml](../examples/values/orchestrator.yaml) with your backend endpoint and assigned cluster id.
 The backend must implement the transport and management contracts below.
 
+### Pair a new installation (enrollment-capable Orchestrator)
+
+In the Orchestrator console select the configured cluster, then **Connector credentials → Enroll Connector**.
+Verify the backend endpoint, kube context, existing release name and namespace before installing.
+Supply the compatible chart version; do not install a second Operator to enable remote management.
+Install agent-sandbox Core and Extensions before first installation.
+
+The administrator's invitation is bound to the configured cluster ID, expires after 15 minutes and authorizes exactly one exchange.
+It cannot poll for work.
+Save it in a private file. On the existing release, for example:
+
+```sh
+helm upgrade agentrally-operator oci://ghcr.io/chizhang21/helm/agentrally-operator \
+  -n agentrally-system --version "$OPERATOR_VERSION" --reset-then-reuse-values \
+  --set connector.enabled=true --set-string connector.endpoint="$CONNECTOR_ENDPOINT" \
+  --set-string connector.id="$CLUSTER_ID" --set-file connector.enrollmentToken="$ENROLLMENT_FILE" --wait
+```
+
+Select exactly one of `enrollmentToken`, `enrollmentSecret` or `credentialsSecret`.
+For GitOps use an existing Secret with a `token` key via `connector.enrollmentSecret`.
+If you supply a private `ca.crt` there, set `connector.caFile=/var/run/agentrally-enrollment/ca.crt`.
+Keep the CA available across restarts.
+With `--set-file`, the short-lived invitation is still in Helm release history. Never pass a runtime token this way.
+
+The elected Connector checks its release-owned runtime Secret first.
+Only if it has no token does it POST to `internal/connectors/{id}/enroll` with the invitation as Bearer auth (no body).
+A 201 response carries `{"token":"<runtime bearer>"}`.
+The Connector updates only the named runtime Secret in the release namespace; its data is never rendered into the chart.
+The running Connector uses the projected runtime token for requests and responses, including after Pod replacement.
+An authentication failure does not trigger re-enrollment. Successful registration does not grant Group membership or change workload permissions.
+
+Reissuing an unused invitation replaces it. If the exchange was consumed but no runtime credential was saved, revoke the issued credential and generate a new invitation.
+If a runtime token was already saved, stop the Connector and clear that runtime Secret's token before deliberately re-pairing.
+Uninstalling the release removes its local Helm-owned Secret, **not** the backend credential; revoke it before reinstalling.
+The generated Secret name is specific to the release, cluster ID and endpoint: changing the endpoint or ID deliberately requires pairing again.
+Back up and protect runtime Secrets appropriately.
+
+### Existing runtime credential (compatible mode)
+
 For an existing release in `agentrally-system`, create the referenced Secret from a backend-issued token file:
 
 ```sh
@@ -249,7 +288,7 @@ See [lifecycle results and retry behavior](usage.md#lifecycle).
 Consider suspended or retained instances pinned to older Revisions as well as the current Definition.
 The Operator detects a changed Secret version during configuration reconciliation.
 Running Pods keep their original process environment until an explicit restart or upgrade.
-The initial Connector token still comes from the installation workflow.
+Connector enrollment and runtime credentials belong to the installation workflow.
 
 ConfigMap POST accepts native `data`, `binaryData` and optional `immutable`.
 Empty ConfigMaps are valid.

@@ -94,7 +94,8 @@ From a local checkout, add `-f examples/values/standalone.yaml` or
 `-f examples/values/orchestrator.yaml` to the install or upgrade command.
 These files are Helm inputs; do not apply them with kubectl.
 
-Orchestrator mode requires the [Connector credentials](outbound-connector.md#installation).
+For a new management connection, follow [one-time Connector enrollment](outbound-connector.md#installation).
+The example values file uses the existing runtime Secret mode for compatibility.
 
 Monitoring is enabled by default, without values switches.
 When the monitoring APIs exist during Helm installation or upgrade, the Chart creates

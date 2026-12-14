@@ -14,6 +14,11 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- end -}}
 {{- end -}}
 
+{{/* Do not send an old installation's credential to a reconfigured endpoint. */}}
+{{- define "agentrally-operator.runtimeSecret" -}}
+{{- printf "%s-connector-runtime-%s" .Release.Name (printf "%s|%s" .Values.connector.id .Values.connector.endpoint | sha256sum | trunc 12) -}}
+{{- end -}}
+
 {{- define "agentrally-operator.connectorImage" -}}
 {{- if .Values.connector.image.digest -}}
 {{- printf "%s@%s" .Values.connector.image.repository .Values.connector.image.digest -}}

@@ -1,4 +1,4 @@
-{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PrometheusRule" }}
+{{- if and (.Values.monitoring).enabled .Values.monitoring.prometheusRule }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

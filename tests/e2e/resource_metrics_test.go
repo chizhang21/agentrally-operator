@@ -17,7 +17,7 @@ import (
 // Exercise our attribution and deduplication rules in the real Prometheus engine.
 func TestResourceUsageRules(t *testing.T) {
 	_, _ = e2eClient(t)
-	objects := testutil.RenderChart(t, "../../chart", "--api-versions", "monitoring.coreos.com/v1/PrometheusRule")
+	objects := testutil.RenderChart(t, "../../chart", "--set", "monitoring.enabled=true,monitoring.prometheusRule=true")
 	var rule struct {
 		Spec map[string]any `json:"spec"`
 	}

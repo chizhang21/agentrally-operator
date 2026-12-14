@@ -1,0 +1,5 @@
+# For clusters with the Prometheus Operator CRDs and a configured Prometheus.
+monitoring:
+  enabled: true
+  serviceMonitor: true
+  prometheusRule: true

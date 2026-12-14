@@ -47,11 +47,13 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --leader-elect=true
-            - --metrics-bind-address=:8080
+            - --metrics-bind-address={{ if (.Values.monitoring).enabled }}:8080{{ else }}0{{ end }}
             - --health-probe-bind-address=:8081
           ports:
+            {{- if (.Values.monitoring).enabled }}
             - name: metrics
               containerPort: 8080
+            {{- end }}
             - name: health
               containerPort: 8081
           livenessProbe:

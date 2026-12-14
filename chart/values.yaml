@@ -33,8 +33,12 @@ startupProbe:
   failureThreshold: 60
   periodSeconds: 5
   timeoutSeconds: 2
-# Optional outbound Connector in its own Deployment.
-# See examples/values/orchestrator.yaml for the Orchestrator deployment mode.
+# Optional metrics endpoint. Prometheus resources require their respective CRDs.
+monitoring:
+  enabled: false
+  serviceMonitor: false
+  prometheusRule: false
+# See examples/values/connector.yaml for enrollment.
 connector:
   enabled: false
   replicaCount: 1
@@ -50,6 +54,7 @@ connector:
     limits:
       cpu: 500m
       memory: 256Mi
+  # Keep endpoint and id unchanged while disabled to retain the runtime Secret.
   endpoint: ""
   id: ""
   # Choose one credential source. Existing runtime credentials remain supported.

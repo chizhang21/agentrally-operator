@@ -1,0 +1,7 @@
+# Replace both identifiers and create this Secret in the release namespace.
+# Its token key holds the one-time invitation. Remove that key after enrollment.
+connector:
+  enabled: true
+  endpoint: https://orchestrator.example.com
+  id: example-cluster
+  enrollmentSecret: agentrally-enrollment

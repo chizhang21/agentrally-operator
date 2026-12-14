@@ -1,6 +1,6 @@
 # Connector integration
 
-Use the [Orchestrator values example](../examples/values/orchestrator.yaml) to enable Connector.
+Use the [enrollment example](../examples/values/connector.yaml) to pair a new Connector.
 This document defines the protocol a backend must implement to manage resources through it.
 
 Connector is an optional, separate Deployment with its own image and ServiceAccount.
@@ -15,7 +15,8 @@ The backend authenticates users, authorizes operations and stores their delivery
 
 ## Installation
 
-Edit [orchestrator.yaml](../examples/values/orchestrator.yaml) with your backend endpoint and assigned cluster id.
+Use [connector.yaml](../examples/values/connector.yaml) for enrollment or [orchestrator.yaml](../examples/values/orchestrator.yaml) for an existing runtime credential.
+Set the backend endpoint and assigned cluster ID.
 The backend must implement the transport and management contracts below.
 
 ### Pair a new installation (enrollment-capable Orchestrator)
@@ -51,9 +52,25 @@ An authentication failure does not trigger re-enrollment. Successful registratio
 
 Reissuing an unused invitation replaces it. If the exchange was consumed but no runtime credential was saved, revoke the issued credential and generate a new invitation.
 If a runtime token was already saved, stop the Connector and clear that runtime Secret's token before deliberately re-pairing.
-Uninstalling the release removes its local Helm-owned Secret, **not** the backend credential; revoke it before reinstalling.
-The generated Secret name is specific to the release, cluster ID and endpoint: changing the endpoint or ID deliberately requires pairing again.
-Back up and protect runtime Secrets appropriately.
+
+### Pause and resume
+
+On a chart supporting pause, use the same release, namespace and chart for both operations.
+Set `CHART` to your local archive. Keep all explicit pairing values.
+
+```sh
+helm upgrade agentrally-operator "$CHART" -n agentrally-system --reset-then-reuse-values --set connector.enabled=false --wait
+helm upgrade agentrally-operator "$CHART" -n agentrally-system --reset-then-reuse-values --set connector.enabled=true --wait
+```
+
+Pausing removes the Connector Deployment, ServiceAccount and RBAC.
+The runtime Secret stays with the release while the cluster ID, exact endpoint and enrollment mode remain configured.
+After removing the one-time token from an external Secret, retain its `enrollmentSecret` name and any CA.
+A pause does not revoke the credential.
+
+Removing the pairing values, switching to `credentialsSecret`, changing the ID or endpoint, or uninstalling removes the old Helm-managed runtime Secret.
+Revoke the old credential in the console before permanently disconnecting.
+Helm leaves user-supplied Secrets under their original ownership.
 
 ### Existing runtime credential (compatible mode)
 

@@ -270,7 +270,10 @@ elif [[ ${E2E_PUBLIC_RELEASE:-false} == true ]]; then
     echo "Published Chart selects an unexpected Operator image: $actual_image" >&2; exit 1
   fi
 else
-  helm install agentrally-operator "$chart" -n agentrally-system --create-namespace \
+  # TestOperatorLifecycle checks live business metrics in the baseline suite.
+  monitoring=()
+  if [[ "$E2E_PROFILE" == baseline ]]; then monitoring=(--set monitoring.enabled=true); fi
+  helm install agentrally-operator "$chart" -n agentrally-system --create-namespace "${monitoring[@]}" \
     --set-string image.repository="${image%:*}" --set-string image.tag="${image##*:}" \
     --set-string connector.image.repository="${connector_image%:*}" \
     --set-string connector.image.tag="${connector_image##*:}" \

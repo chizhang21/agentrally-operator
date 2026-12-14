@@ -47,6 +47,9 @@ helm install agentrally-operator oci://ghcr.io/chizhang21/helm/agentrally-operat
   -n agentrally-system --create-namespace --wait --timeout 5m
 ```
 
+当前源码中的 Chart 无需 PVC。Connector 和监控默认关闭。
+后续可通过 [Helm 可选配置](docs/installation.md#optional-features)分别开启。
+
 ### 2. 启动 Agent
 
 从 [agentrally-examples](https://github.com/chizhang21/agentrally-examples/tree/main/operator) 选择应用：
@@ -150,7 +153,7 @@ kubectl -n agentrally-http-api-agent describe agentinstance http-api-agent
 | 可选的 kubecan 集群发现及运行时、存储探测 | [集群能力](docs/cluster-capabilities.md) |
 | 架构 | [架构](docs/architecture.md) |
 | 开发 | [开发指南](docs/development.md) |
-| Orchestrator 集成 | [Values](examples/values/orchestrator.yaml) · [出站 Connector](docs/outbound-connector.md) |
+| Orchestrator 集成 | [一次性注册](examples/values/connector.yaml) · [已有凭据](examples/values/orchestrator.yaml) · [出站 Connector](docs/outbound-connector.md) |
 
 ## 项目状态
 

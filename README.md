@@ -47,6 +47,9 @@ helm install agentrally-operator oci://ghcr.io/chizhang21/helm/agentrally-operat
   -n agentrally-system --create-namespace --wait --timeout 5m
 ```
 
+The chart in this checkout needs no PVC. Connector and metrics are off by default.
+Add either feature later using the [optional Helm settings](docs/installation.md#optional-features).
+
 ### 2. Start an Agent
 
 Choose an application from [agentrally-examples](https://github.com/chizhang21/agentrally-examples/tree/main/operator):
@@ -151,7 +154,7 @@ Check Conditions and Events against the [diagnostics guide](docs/usage.md#readin
 | Optional kubecan discovery and runtime/storage checks | [Cluster capabilities](docs/cluster-capabilities.md) |
 | Architecture | [Architecture](docs/architecture.md) |
 | Development | [Development](docs/development.md) |
-| Orchestrator integration | [Values](examples/values/orchestrator.yaml) · [Connector protocol](docs/outbound-connector.md) |
+| Orchestrator integration | [Enrollment](examples/values/connector.yaml) · [Existing credentials](examples/values/orchestrator.yaml) · [Connector protocol](docs/outbound-connector.md) |
 
 ## Project status
 

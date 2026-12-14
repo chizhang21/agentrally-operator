@@ -76,44 +76,39 @@ Install the published chart with the [Helm quick start](../README.md#1-install-t
 Add `-f myvalues.yaml` for custom settings.
 
 See [chart values](../chart/values.yaml) for available settings.
-Optional backend integration has an [Orchestrator deployment example](../examples/values/orchestrator.yaml)
-and [credential setup](outbound-connector.md#installation).
 Continue with [deploying an agent](usage.md).
 
-### Release configuration
+### Optional features
 
-The [default values](../chart/values.yaml) configure direct Kubernetes management.
-Values examples provide overrides for the deployment modes:
+The default install supports direct management through kubectl or GitOps.
+It requests no PVC. An Agent can [request its own workspace](usage.md#model-and-workspace).
+Health and readiness probes work independently of monitoring.
 
-| Configuration | Values file |
+| Add to the Helm command | Effect |
 | --- | --- |
-| Direct management through kubectl or GitOps | [standalone.yaml](../examples/values/standalone.yaml) |
-| Orchestrator management through Connector | [orchestrator.yaml](../examples/values/orchestrator.yaml) |
+| `-f examples/values/connector.yaml` | [Enroll the Connector](outbound-connector.md#installation) with a one-time invitation in an existing Secret |
+| `-f examples/values/orchestrator.yaml` | Use an existing runtime credential and two replicas of each component |
+| `--set monitoring.enabled=true` | Serve `/metrics` on port 8080 through a ClusterIP Service with a NetworkPolicy |
+| `-f examples/values/monitoring.yaml` | Also create a ServiceMonitor and a PrometheusRule for an existing Prometheus Operator installation |
 
-From a local checkout, add `-f examples/values/standalone.yaml` or
-`-f examples/values/orchestrator.yaml` to the install or upgrade command.
-These files are Helm inputs; do not apply them with kubectl.
+Choose one Connector file. Set your cluster ID, backend endpoint and Secret name.
+Combine it with a monitoring file if needed.
+For an existing release, keep its previous settings with `--reset-then-reuse-values`.
 
-For a new management connection, follow [one-time Connector enrollment](outbound-connector.md#installation).
-The example values file uses the existing runtime Secret mode for compatibility.
+#### Metrics and Prometheus
 
-Monitoring is enabled by default, without values switches.
-When the monitoring APIs exist during Helm installation or upgrade, the Chart creates
-a ServiceMonitor and PrometheusRule.
-The metrics ingress policy allows Prometheus Pods identified by
-`app.kubernetes.io/name: prometheus` from any namespace.
-Clusters without those APIs still expose the Operator's metrics Service.
+**Upgrading from a chart with automatic monitoring?** Enable monitoring in the upgrade command to retain it.
+With monitoring disabled, Helm removes the metrics Service, its ingress policy and any release-managed Prometheus resources.
+The Operator stops listening on port 8080.
 
-Your Prometheus discovery policy must select the Operator namespace and its monitoring resources.
-Resource measurements use existing kubelet/cAdvisor and CSI volume metrics.
-The Operator does not install a monitoring stack or request access to kubelet proxies.
-See [resource metrics](usage.md#resource-metrics) for attribution and data availability.
-Offline rendering can supply `--api-versions monitoring.coreos.com/v1/ServiceMonitor`
-and `--api-versions monitoring.coreos.com/v1/PrometheusRule`.
+With monitoring enabled, the ingress policy permits Pods labelled `app.kubernetes.io/name: prometheus` in any namespace.
+Enable either integration independently. Both require `monitoring.enabled=true` and the corresponding CRD.
 
-Helm checks merged values against [values.schema.json](../chart/values.schema.json).
-This validates input structure and required settings, rather than workload readiness.
-Scheduling, resources and security settings remain in the default values file.
+- `monitoring.serviceMonitor=true` tells a Prometheus instance that selects this ServiceMonitor to scrape the metrics Service.
+- `monitoring.prometheusRule=true` adds [resource usage recording rules](usage.md#resource-metrics). These need AgentRally, kubelet/cAdvisor and CSI volume metrics.
+
+The chart never installs Prometheus. Installing its CRDs alone does not enable monitoring.
+See the [combined example](../examples/values/monitoring.yaml) and [values schema](../chart/values.schema.json).
 
 ### Upgrade AgentRally
 

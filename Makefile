@@ -41,6 +41,7 @@ lint: golangci-lint actionlint ## Check Go, shell, workflows, generated files an
 	$(ACTIONLINT)
 	helm lint chart
 	helm lint chart -f examples/values/orchestrator.yaml
+	helm lint chart -f examples/values/connector.yaml -f examples/values/monitoring.yaml
 
 clean: ## Remove build outputs, staging directories and Python bytecode.
 	rm -rf dist .cache/chart.* .cache/generated.*

@@ -113,6 +113,15 @@
         }
       }
     },
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "serviceMonitor": {"type": "boolean"},
+        "prometheusRule": {"type": "boolean"}
+      }
+    },
     "connector": {
       "type": "object",
       "properties": {

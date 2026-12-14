@@ -483,9 +483,8 @@ Events are short-lived operational records, rather than a durable audit log.
 
 ### Resource metrics
 
-Monitoring is part of the default Chart installation.
-ServiceMonitor and PrometheusRule resources are created when their APIs are available.
-The default scrape keeps AgentRally measurements and excludes Operator process,
+[Enable monitoring](installation.md#metrics-and-prometheus) to expose the Operator's metrics Service.
+The optional ServiceMonitor keeps AgentRally measurements and excludes Operator process,
 workqueue and reconciliation metrics.
 
 The Operator exports cached state and resource attribution:

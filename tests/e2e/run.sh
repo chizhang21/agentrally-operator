@@ -10,21 +10,23 @@ done
 source tests/e2e/versions.env
 export E2E_PROFILE=${E2E_PROFILE:-baseline}
 export E2E_HTTP_EXAMPLES_REVISION="$HTTP_EXAMPLES_REVISION"
-explicit_test=${E2E_TEST:+true}
 node=$KIND_NODE_BASELINE
 upstream_version=$SANDBOX_VERSION
 upstream_sha=$SANDBOX_SHA256
-required='TestPublishedExamples TestHTTPAgentQuickStart TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestOperatorLifecycle TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestConnectorManagement'
+core='TestPublishedExamples TestHTTPAgentQuickStart TestStableRevisionUpdates TestConnectorManagement'
+lifecycle='TestOperatorLifecycle TestRetainedWorkspaceUpgrade TestWorkspaceRecoveryDrill TestExecutionDiagnostics TestTaskCompletionRetainsExecution'
+runtime='TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries TestGroupSpareBudget TestDefinitionPrewarming TestPreparedRequiresApplicationProbe'
 case "$E2E_PROFILE" in
-  baseline) ;;
+  baseline) required="$core $lifecycle $runtime" ;;
+  baseline-core) required=$core ;;
+  baseline-lifecycle) required=$lifecycle ;;
+  baseline-runtime) required=$runtime ;;
   public-examples)
     required='TestPublishedExamples TestHTTPAgentQuickStart'
-    export E2E_TEST='^(TestPublishedExamples|TestHTTPAgentQuickStart)$'
     ;;
   newer-kubernetes)
     node=$KIND_NODE_NEWER
     required='TestPublishedExamples TestStableRevisionUpdates TestRetainedWorkspaceUpgrade TestRuntimePolicyAndExplicitLifecycle TestRuntimeSelectionAndFailures TestGroupSecurityBoundaries'
-    export E2E_TEST=${E2E_TEST:-'^(TestPublishedExamples|TestStableRevisionUpdates|TestRetainedWorkspaceUpgrade|TestRuntimePolicyAndExplicitLifecycle|TestRuntimeSelectionAndFailures|TestGroupSecurityBoundaries)$'}
     ;;
   operator-upgrade|connector-upgrade)
     export E2E_UPGRADE_FROM=${E2E_UPGRADE_FROM:-$OPERATOR_PREVIOUS_VERSION}
@@ -33,13 +35,11 @@ case "$E2E_PROFILE" in
     ;;
   sandbox-upgrade)
     required=TestSandboxUpgrade
-    export E2E_TEST=${E2E_TEST:-'^TestSandboxUpgrade$'}
     upstream_version=$SANDBOX_PREVIOUS_VERSION
     upstream_sha=$SANDBOX_PREVIOUS_SHA256
     ;;
   shared-storage)
     required=TestSharedStorage
-    export E2E_TEST=${E2E_TEST:-'^TestSharedStorage$'}
     ;;
   *) echo 'Unknown E2E_PROFILE.' >&2; exit 1 ;;
 esac
@@ -50,9 +50,18 @@ if [[ -n ${E2E_UPGRADE_FROM:-} ]]; then
   upstream_version=$SANDBOX_PREVIOUS_VERSION
   upstream_sha=$SANDBOX_PREVIOUS_SHA256
   required=TestChartUpgrade
-  export E2E_TEST=${E2E_TEST:-'^TestChartUpgrade$'}
 fi
-if [[ "$explicit_test" == true && "$E2E_PROFILE" != public-examples ]]; then required=''; fi
+
+skip=''
+if [[ -n ${E2E_TEST:-} && "$E2E_PROFILE" != public-examples ]]; then
+  required=''
+elif [[ "$E2E_PROFILE" == baseline-core ]]; then
+  # Keep new tests in CI by excluding only the two dedicated groups.
+  excluded="$lifecycle $runtime"
+  skip="^(${excluded// /|})$"
+elif [[ "$E2E_PROFILE" != baseline || -n ${E2E_UPGRADE_FROM:-} ]]; then
+  export E2E_TEST="^(${required// /|})$"
+fi
 export E2E_CNI=${E2E_CNI:-kindnet}
 export E2E_RUNTIME_CLASS=${E2E_RUNTIME_CLASS:-}
 if [[ -n ${E2E_RUNTIME_MANIFEST:-} && ! -f "$E2E_RUNTIME_MANIFEST" ]]; then
@@ -161,6 +170,7 @@ fi
 
 {
   printf 'profile=%s\nselected_tests=%s\nrequired_tests=%s\n' "$E2E_PROFILE" "${E2E_TEST:-.}" "$required"
+  printf 'excluded_tests=%s\n' "$skip"
   printf 'public_release=%s\nupgrade_connector=%s\n' "${E2E_PUBLIC_RELEASE:-false}" "${E2E_UPGRADE_CONNECTOR:-false}"
   printf 'http_examples_revision=%s\n' "$HTTP_EXAMPLES_REVISION"
   printf 'source_commit=%s\n' "$(git rev-parse HEAD)"
@@ -272,7 +282,7 @@ elif [[ ${E2E_PUBLIC_RELEASE:-false} == true ]]; then
 else
   # TestOperatorLifecycle checks live business metrics in the baseline suite.
   monitoring=()
-  if [[ "$E2E_PROFILE" == baseline ]]; then monitoring=(--set monitoring.enabled=true); fi
+  if [[ "$E2E_PROFILE" == baseline* ]]; then monitoring=(--set monitoring.enabled=true); fi
   helm install agentrally-operator "$chart" -n agentrally-system --create-namespace "${monitoring[@]}" \
     --set-string image.repository="${image%:*}" --set-string image.tag="${image##*:}" \
     --set-string connector.image.repository="${connector_image%:*}" \
@@ -281,7 +291,7 @@ else
 fi
 export E2E_IMAGE="$image" E2E_CONNECTOR_IMAGE="$connector_image"
 AGENTRALLY_E2E_KUBECONFIG="$KUBECONFIG" GOWORK=off \
-  go test -p=1 -tags=e2e ./cmd/... ./tests/e2e -run "${E2E_TEST:-.}" -count=1 -timeout=50m -v 2>&1 \
+  go test -p=1 -tags=e2e ./cmd/... ./tests/e2e -run "${E2E_TEST:-.}" -skip "$skip" -count=1 -timeout=50m -v 2>&1 \
   | tee "$logs/lifecycle.log"
 # Explicit selections cannot succeed through a skip. Optional platform cases in
 # the default suite are visible in the log but do not count as compatibility proof.

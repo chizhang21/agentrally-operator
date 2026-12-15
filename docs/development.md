@@ -152,11 +152,24 @@ It never uses the caller's current kubeconfig.
 On Linux, it uses kubectl from the pinned Kind node image to match the API server.
 On other hosts, install kubectl [within one minor version](https://kubernetes.io/releases/version-skew-policy/#kubectl)
 of the selected Kubernetes version.
-Run profiles sequentially on a shared Docker host; CI matrix jobs use separate runners.
+Run profiles sequentially on a shared Docker host.
+
+Local `make e2e` runs the full baseline in one cluster.
+CI splits that baseline across three parallel jobs.
+Each job starts its own Kind cluster with the same candidate images and Chart.
+
+| Baseline profile | Coverage |
+| --- | --- |
+| `baseline-core` | Connector, Chart, examples, revisions, dependencies and all tests outside the other two groups |
+| `baseline-lifecycle` | Operator lifecycle, workspace upgrades and recovery, diagnostics and task completion |
+| `baseline-runtime` | Runtime selection, Group security, spare capacity, prewarming and readiness |
+
+Reproduce one job with `E2E_PROFILE=baseline-runtime make e2e`, substituting its profile name.
+New tests run in `baseline-core` unless assigned to one of the other groups in the driver.
 
 | Setting | Purpose |
 | --- | --- |
-| `E2E_PROFILE` | `baseline` (default), `public-examples`, `newer-kubernetes`, `operator-upgrade`, `connector-upgrade`, `sandbox-upgrade` or `shared-storage` |
+| `E2E_PROFILE` | `baseline` (default), any baseline group above, `public-examples`, `newer-kubernetes`, `operator-upgrade`, `connector-upgrade`, `sandbox-upgrade` or `shared-storage` |
 | `E2E_TEST` | Select Go tests in all profiles except `public-examples`, which always runs both examples. An explicit selection fails on any skip. |
 | `E2E_IMAGE=repository:tag` | Use an already built local Operator image; no publication |
 | `E2E_CONNECTOR_IMAGE=repository:tag` | Use an already built local Connector image; no publication |
@@ -196,7 +209,7 @@ Baseline runs the Operator manifests and calls the external quick start's `/chat
 Run `E2E_PROFILE=public-examples make e2e` to check just those examples.
 The tag workflow repeats this check with the anonymously retrieved release artifacts.
 Keep the Operator upgrade source pinned to the latest release preceding that candidate.
-CI runs all six profiles separately using the same candidate artifacts.
+The newer Kubernetes, upgrade and shared-storage jobs also use the same candidate artifacts.
 Component upgrade tests start with a running private workspace and an already
 suspended instance using an external PVC.
 They check Instance, Claim, Sandbox and PVC identity, accepted revision, file read/write
@@ -231,7 +244,7 @@ An explicitly requested infrastructure profile must pass; missing infrastructure
 Every initialized Kind run has a new directory under `.cache/e2e/`.
 Go test output appears in the terminal and is saved to `lifecycle.log`.
 Each profile has required scenarios; a missing, failed or skipped required case fails the run.
-Default baseline runs may skip unselected Kata, Cilium, shared-storage and upgrade cases.
+The full baseline and `baseline-core` may skip unselected Kata, Cilium, shared-storage and upgrade cases.
 Those skips remain visible and provide no compatibility evidence.
 An explicit `E2E_TEST` selection must execute at least one scenario beyond the target
 guard and cannot contain a skipped case.
